@@ -1562,14 +1562,22 @@ function TDbgLinuxProcess.CheckForConsoleOutput(ATimeOutMs: integer): integer;
 Var
   f: TfdSet;
   sleepytime: ttimeval;
+  e: LongInt;
 begin
   if FMasterPtyFd = -1 then
-    exit(0);
+    exit(-1);
   sleepytime.tv_sec := ATimeOutMs div 1000;
   sleepytime.tv_usec := (ATimeOutMs mod 1000)*1000;
   FpFD_ZERO(f);
   fpFD_SET(FMasterPtyFd,f);
   result := fpselect(FMasterPtyFd+1,@f,nil,nil,@sleepytime);
+  if Result < 0 then begin
+    e := fpgeterrno;
+    if e = ESysEINTR then
+      Result := 0
+    else
+      debugln(DBG_VERBOSE, ['CheckForConsoleOutput error: ',e]);
+  end;
 end;
 
 function TDbgLinuxProcess.GetConsoleOutput: string;
@@ -1832,6 +1840,7 @@ end;
 function TDbgLinuxProcess.WaitForDebugEvent(out ProcessIdentifier, ThreadIdentifier: THandle): boolean;
 var
   PID: THandle;
+  e: longint;
 begin
   ThreadIdentifier:=-1;
   ProcessIdentifier:=-1;
@@ -1848,8 +1857,16 @@ begin
   RestoreTempBreakInstructionCodes; // should only happen after single step, so all threads should be paused
 
   result := PID<>-1;
-  if not result then
-    DebugLn(DBG_WARNINGS, 'Failed to wait for debug event. Errcode: %d', [fpgeterrno])
+  if not result then begin
+    e := fpgeterrno;
+    if e = ESysECHILD then
+    begin
+      GotExitProcess := True; // nothing left to wait for, let ProcessLoop exit
+      exit(True);
+    end;
+
+    DebugLn(DBG_WARNINGS, 'Failed to wait for debug event. Errcode: %d', [e]);
+  end
   else
     begin
     ThreadIdentifier := PID;
@@ -1900,6 +1917,7 @@ begin
       result := deExitProcess
     else
       result := deInternalContinue;
+    exit;
   end;
 
   TDbgLinuxThread(AThread).FExceptionSignal:=0;
