@@ -50,6 +50,7 @@ type
   TFpDbgLinuxSignalQueue = class(specialize TFPGList<TFpDbgLinuxSignal>)
   public
     procedure AddSignal(APID: THandle; AWaitStatus: cint); overload;
+    procedure RemoveAllForPid(APID: THandle);
     function GetNextSignal(out APID: THandle; out AWaitStatus: cint): Boolean;
   end;
 
@@ -248,6 +249,18 @@ begin
   Add(tmp);
 end;
 
+procedure TFpDbgLinuxSignalQueue.RemoveAllForPid(APID: THandle);
+var
+  i: integer;
+begin
+  i := Count - 1;
+  while i >= 0 do begin
+    if Items[i].PID = APID then
+      delete(i);
+    dec(i);
+  end;
+end;
+
 function TFpDbgLinuxSignalQueue.GetNextSignal(out APID: THandle; out
   AWaitStatus: cint): Boolean;
 var
@@ -357,6 +370,8 @@ begin
 end;
 
 function TDbgLinuxThread.CheckSignalForPostponing(AWaitedStatus: cint): Boolean;
+var
+  st: longint;
 begin
   //Assert(not FIsPaused, 'Got WaitStatus while already paused');
   //assert(FExceptionSignal = 0, 'TDbgLinuxThread.CheckSignalForPostponing: FExceptionSignal = 0');
@@ -372,18 +387,25 @@ begin
   FIsPaused := True;
   FIsInInternalPause := False;
 
-  if {FInternalPauseRequested and} (wstopsig(AWaitedStatus) = SIGSTOP) then begin
-    DebugLn(DBG_VERBOSE and not FInternalPauseRequested, 'Received SigStop, but had not (yet) requested it. TId=', [Id]);
-    FInternalPauseRequested := False;
-    FIsInInternalPause := True;
-    // no postpone
-  end
+  if WIFSTOPPED(AWaitedStatus) then begin
+    st := wstopsig(AWaitedStatus);
+    if {FInternalPauseRequested and} (st = SIGSTOP) then begin
+      DebugLn(DBG_VERBOSE and not FInternalPauseRequested, 'Received SigStop, but had not (yet) requested it. TId=', [Id]);
+      FInternalPauseRequested := False;
+      FIsInInternalPause := True;
+      // no postpone
+    end
 
-  else
-  if wstopsig(AWaitedStatus) = SIGTRAP then begin
-    CheckAndResetInstructionPointerAfterBreakpoint;
-    Result := True;
-    // TODO: main loop should search all threads for breakpoints
+    else
+    if st = SIGTRAP then begin
+      CheckAndResetInstructionPointerAfterBreakpoint;
+      Result := True;
+      // TODO: main loop should search all threads for breakpoints
+    end
+
+    else
+      Result := True; // Handle later
+
   end
 
   else
@@ -1099,6 +1121,9 @@ begin
     Result := CheckNoError;
     exit;
   end;
+  if assigned(AThread) and not FThreadMap.HasId(AThread.ID) then begin
+    AThread := nil;
+  end;
 
   if (AThread <> nil) and TDbgLinuxThread(AThread).FIsPaused then  // in case of deInternal, it may not be paused and can be ignored
     AThread.NextIsSingleStep:=SingleStep;
@@ -1239,7 +1264,12 @@ begin
   if not result then begin
     e := fpgeterrno;
     if e = ESysECHILD then
+    begin
       FIsTerminating := True; // process is gone
+      GotExitProcess := True; // nothing left to wait for, let ProcessLoop exit
+      ProcessIdentifier := 0;
+      exit(True);
+    end;
 
     DebugLn(DBG_WARNINGS, 'Failed to wait for debug event. Errcode: %d', [e]);
   end
@@ -1300,6 +1330,7 @@ begin
       result := deExitProcess
     else
       result := deInternalContinue;
+    exit;
   end;
 
   TDbgLinuxThread(AThread).FExceptionSignal:=0;
@@ -1316,6 +1347,7 @@ begin
       begin
       // Thread stopped, just continue
       RemoveThread(AThread.Id);
+      FPostponedSignals.RemoveAllForPid(AThread.Id);
       result := deInternalContinue;
       end;
     end
@@ -1339,7 +1371,7 @@ begin
       debugln(DBG_VERBOSE, ['Attached ', wstopsig(FStatus)]);
       result := deCreateProcess;
       FProcessStarted:=true;
-      if not wstopsig(FStatus) = SIGSTOP then
+      if not (wstopsig(FStatus) = SIGSTOP) then
         FPostponedSignals.AddSignal(AThread.Id, FStatus);
     end
 
@@ -1476,6 +1508,7 @@ begin
     TDbgThread(ThreadToPause) := it.Current;
     if ThreadToPause.FHasExited then begin
       Process.RemoveThread(ThreadToPause.ID); // TODO: postpone ?
+      FPostponedSignals.RemoveAllForPid(ThreadToPause.Id);
       if ThreadToPause <> AThread then
         ThreadToPause.Free;
     end;
