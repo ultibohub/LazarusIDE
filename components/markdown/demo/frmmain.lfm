@@ -7,6 +7,7 @@ object MainForm: TMainForm
   ClientHeight = 594
   ClientWidth = 810
   KeyPreview = True
+  Position = poScreenCenter
   LCLVersion = '4.99.0.0'
   OnCreate = FormCreate
   OnKeyDown = FormKeyDown
@@ -19,6 +20,26 @@ object MainForm: TMainForm
     Caption = 'Select file...'
     TabOrder = 0
     OnClick = btnFileClick
+  end
+  object cbWrapCode: TCheckBox
+    Left = 16
+    Height = 23
+    Top = 561
+    Width = 150
+    Anchors = [akLeft, akBottom]
+    Caption = 'Wrap code blocks'
+    TabOrder = 1
+    OnChange = cbWrapCodeChange
+  end
+  object cbGitHubSpacing: TCheckBox
+    Left = 180
+    Height = 23
+    Top = 561
+    Width = 150
+    Anchors = [akLeft, akBottom]
+    Caption = 'GitHub spacing'
+    TabOrder = 2
+    OnChange = cbGitHubSpacingChange
   end
   object ODMarkDown: TOpenDialog
     DefaultExt = '.md'

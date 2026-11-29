@@ -20,7 +20,7 @@ interface
 
 uses
   Classes, SysUtils, Contnrs, Graphics, Controls, ExtCtrls, StdCtrls, Forms, TypingIndicator,
-  markdown.canvasrender, markdown.control;
+  Markdown.CanvasRender, Markdown.Control;
 
 Const
   DefaultBackground : TColor = $00CDEBD0;
@@ -91,7 +91,7 @@ Type
     FLeftTextColor: TColor;
     FOnGetImage: TMarkdownImageEvent;
     FOnItemClick: TItemClickEvent;
-    FOnOpenURL: TOpenURLEvent;
+    FOnOpenURL: TMarkdownOpenURLEvent;
     FRightBackground: TColor;
     FRightTextColor: TColor;
     FTyping : Array[TTextSide] of TTypingIndicator;
@@ -99,7 +99,7 @@ Type
     FMarkDownSizes: Array[0..MaxIntegerIdx] of Integer;
     FMarkdownStrings : Array[0..MaxStringIdx] of string;
     procedure DoGetOnImage(Sender: TObject; const aURL: string; var aImage: TPicture);
-    procedure DoOpenURL(Sender: TObject; aURL: String);
+    procedure DoOpenURL(Sender: TObject; const aURL: String);
     function GetChatCount: Integer;
     function GetMarkDownColor(AIndex: Integer): TColor;
     function GetDisplayItem(aIndex: Integer): TDisplayChatItem;
@@ -185,7 +185,7 @@ Type
       TMarkdownDisplayChatItem = class(TDisplayChatItem)
       private
         FMaxWidth: Integer;
-        FControl : TMarkDownControl;
+        FControl : TMarkdownControl;
       Protected
         Procedure SetMarkdownProperty(aIndex : integer; aValue : string); virtual; overload;
         Procedure SetMarkdownProperty(aIndex : integer; aValue : Integer); virtual; overload;
@@ -261,7 +261,7 @@ Type
     Property ParagraphSpacing : Integer index IdxParagraphSpacing read GetMarkDownInteger Write SetMarkDownInteger;
     Property ImageMargin : integer index IdxImageMargin read GetMarkDownInteger Write SetMarkDownInteger;
     property OnGetImage : TMarkdownImageEvent read FOnGetImage Write FOnGetImage;
-    property OnOpenURL : TOpenURLEvent Read FOnOpenURL Write FOnOpenURL;
+    property OnOpenURL : TMarkdownOpenURLEvent Read FOnOpenURL Write FOnOpenURL;
   Published
     property Align;
     property Anchors;
@@ -489,7 +489,7 @@ begin
     aImage:=nil;
 end;
 
-procedure TChatControl.DoOpenURL(Sender: TObject; aURL: String);
+procedure TChatControl.DoOpenURL(Sender: TObject; const aURL: String);
 begin
   if assigned(FOnOpenURL) then
     FOnOpenURL(Self,aURL);
@@ -709,12 +709,12 @@ end;
 
 function TChatControl.CreateMarkdownItem(aText: String; aSide: TTextSide): TDisplayChatItem;
 var
-  C : TMarkDownControl;
+  C : TMarkdownControl;
   S : TShape;
   P : TMarkDownDisplayChatItem;
 begin
   P:=DoCreateMarkdownItem(aText,aSide);
-  C:=TMarkDownControl.Create(Self);
+  C:=TMarkdownControl.Create(Self);
   C.Parent:=Self;
   P.FControl:=C;
   SetMarkDownProperties(P);

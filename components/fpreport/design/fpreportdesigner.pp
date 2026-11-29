@@ -124,16 +124,19 @@ Var
   J : TFPJSONReport;
 
 begin
-  F.Report:=TFPReport(FReport);
-  F.DesignOptions:=Self.Options;
   // We need to save the design to the JSON
   If (Report is TFPJSONReport) and (csDesigning in Report.ComponentState) then
     begin
     J:=Report as TFPJSONReport;
-    if Assigned(J.DesignTimeJSON) then
+    if Assigned(J.DesignTimeJSON) and (J.DesignTimeJSON.Count>0) then
+      begin
+      J.Clear(False);
       J.LoadFromJSON(J.DesignTimeJSON);
+      end;
     F.OnSaveReport:=@DoSaveDesignJSON;
     end;
+  F.Report:=TFPReport(FReport);
+  F.DesignOptions:=Self.Options;
   if Caption<>'' then
     F.Caption:=Caption;
 end;

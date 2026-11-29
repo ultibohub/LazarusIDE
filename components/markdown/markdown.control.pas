@@ -14,7 +14,7 @@
  *****************************************************************************
 }
 
-unit MarkDown.Control;
+unit Markdown.Control;
 
 {$mode ObjFPC}{$H+}
 
@@ -22,27 +22,32 @@ interface
 
 uses
   Classes, SysUtils, Math, Graphics, Controls, StdCtrls, LCLIntf, LCLType, LMessages,
-  MarkDown.Elements, MarkDown.CanvasRender, MarkDown.Parser;
+  Markdown.Elements, Markdown.CanvasRender, Markdown.Parser;
 
 Type
-  TMarkdownImageEvent = MarkDown.CanvasRender.TMarkdownImageEvent;
-  TOpenURLEvent = procedure(Sender : TObject; aURL : String) of object;
+  TMarkdownImageEvent = Markdown.CanvasRender.TMarkdownImageEvent;
+  TMarkdownOpenURLEvent = procedure(Sender : TObject; const aURL : String) of object;
+  TOpenURLEvent = TMarkdownOpenURLEvent deprecated 'Use TMarkdownOpenURLEvent';
 
-  { TCustomMarkDownControl }
+  { TCustomMarkdownControl }
 
-  TCustomMarkDownControl = class(TCustomControl)
+  TCustomMarkdownControl = class(TCustomControl)
   private
     FCalculatedHeight: integer;
     FCalculatedWidth: integer;
     FDefLineHeight: integer;
+    FInPaint: Boolean;
     FIsSelecting: Boolean;
+    FLinkCursorActive: Boolean;
+    FSavedCursor: TCursor;
     FLastCalcClientWidth : integer;
     FLastClientWidth : integer;
     FLastHorzScrollInfo: TScrollInfo;
     FLastVertScrollInfo: TScrollInfo;
-    FMarkDown: TStrings;
-    FOnOpenURL: TOpenURLEvent;
-    FRenderer: TMarkDownCanvasRenderer;
+    FLayoutNeeded: Boolean;
+    FMarkdown: TStrings;
+    FOnOpenURL: TMarkdownOpenURLEvent;
+    FRenderer: TMarkdownCanvasRenderer;
     FSBHorzShowing: ShortInt;
     FSBVertShowing: ShortInt;
     FScrollBars: TScrollStyle;
@@ -51,25 +56,32 @@ Type
     FScrolledTop: integer;  // vertical scrolled pixels (hidden pixels at top)
     FSelectionStart: TSelectionPoint;
     function GetColor(AIndex: Integer): TColor;
-    function GetDocument: TMarkDownDocument;
+    function GetDocument: TMarkdownDocument;
     function GetInteger(AIndex: Integer): Integer;
     function GetOnGetImage: TMarkdownImageEvent;
     function GetSelectionColor: TColor;
     function GetString(AIndex: Integer): string;
+    procedure LayoutChanged;
     procedure SetInteger(AIndex: Integer; AValue: Integer);
-    procedure SetMarkDown(AValue: TStrings);
+    procedure SetMarkdown(AValue: TStrings);
     procedure SetOnGetImage(AValue: TMarkdownImageEvent);
     procedure SetRenderColor(AIndex: Integer; AValue: TColor);
     procedure SetScrollBars(AValue: TScrollStyle);
     procedure SetScrolledLeft(AValue: integer);
     procedure SetScrolledTop(AValue: integer);
     procedure SetSelectionColor(AValue: TColor);
-    procedure SetString(AIndex: Integer; AValue: string);
+    function GetWrapCodeBlocks: Boolean;
+    procedure SetWrapCodeBlocks(AValue: Boolean);
+    procedure SetString(AIndex: Integer; const AValue: string);
+    procedure UpdateLinkCursor(aOverLink: Boolean);
+    procedure SelectTo(const aPoint: TSelectionPoint);
   protected
     procedure Click; override;
     procedure CreateWnd; override;
     procedure DestroyWnd; override;
     procedure DoMarkdownChanged(Sender : TObject); virtual;
+    function DoMouseWheel(Shift: TShiftState; WheelDelta: Integer; MousePos: TPoint): Boolean; override;
+    function DoMouseWheelHorz(Shift: TShiftState; WheelDelta: Integer; MousePos: TPoint): Boolean; override;
     function GetMaxScrollLeft: integer;
     function GetMaxScrollTop: integer;
     procedure KeyDown(var Key: Word; Shift: TShiftState); override;
@@ -79,14 +91,17 @@ Type
     procedure MouseUp(Button: TMouseButton; Shift: TShiftState; X, Y: Integer); override;
     procedure CalculatePreferredSize(var PreferredWidth, PreferredHeight: integer;
       WithThemeSpace: Boolean); override;
-    procedure ParseMarkDown; virtual;
+    procedure ParseMarkdown; virtual;
     procedure Resize; override;
     procedure ScrollView(DeltaX, DeltaY: Integer);
     procedure SetShowScrollBar(Which: Integer; AShow: Boolean);
     procedure UpdateScrollBars; virtual;
+    procedure WMGetDlgCode(var Message: TLMNoParams); message LM_GETDLGCODE;
     procedure WMHScroll(var Msg: TLMScroll); message LM_HSCROLL;
     procedure WMVScroll(var Msg: TLMScroll); message LM_VSCROLL;
-    property Document : TMarkDownDocument Read GetDocument;
+    property Document : TMarkdownDocument Read GetDocument;
+    // Renderer that lays out and draws the document
+    property Renderer : TMarkdownCanvasRenderer Read FRenderer;
   Public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
@@ -95,7 +110,10 @@ Type
     procedure ClearSelection;
     function GetSelectionText: String;
     procedure CopySelectionToClipBoard;
-    property MarkDown : TStrings Read FMarkDown Write SetMarkDown;
+    // Load a markdown file, set BaseDir to its directory and show it from the top.
+    procedure LoadFromFile(const aFileName: string);
+    // Markdown source. Every change reparses: use BeginUpdate/EndUpdate for bulk changes.
+    property Markdown : TStrings Read FMarkdown Write SetMarkdown;
     property BaseFontSize: Integer index 0 read GetInteger Write SetInteger;
     property FontName: string index 0 read GetString write SetString;
     property MonoFontName: string index 1 read GetString write SetString;
@@ -104,25 +122,41 @@ Type
     property FontQuoteColor: TColor index 2 read GetColor write SetRenderColor;
     property HyperLinkColor: TColor index 3 read GetColor write SetRenderColor;
     property BGCodeColor: TColor index 4 read GetColor write SetRenderColor;
+    // Color of the table borders and cell separators.
+    property TableLinesColor: TColor index 5 read GetColor write SetRenderColor;
     property BulletChar1 : string index 2 read GetString write SetString;
     property BulletChar2 : string index 3 read GetString write SetString;
     property BulletChar3 : string index 4 read GetString write SetString;
+    // Directory used to resolve relative image file names.
+    property BaseDir : string index 5 read GetString write SetString;
     Property BlockQuoteIndent : Integer index 1 read GetInteger Write SetInteger;
     property ParagraphSpacing : Integer index 2 read GetInteger Write SetInteger;
     property ExtraIndent : Integer index 3 read GetInteger Write SetInteger;
     Property ImageMargin : integer index 4 read GetInteger Write SetInteger;
+    // Extra space above a heading, in percent of the base line height.
+    property HeadingSpacing : Integer index 5 read GetInteger Write SetInteger;
+    // Extra space between list items, in percent of the base line height.
+    property ListItemSpacing : Integer index 6 read GetInteger Write SetInteger;
+    // Padding around the contents of a code block, in percent of the base line height.
+    property CodeBlockPadding : Integer index 7 read GetInteger Write SetInteger;
+    // Horizontal padding of table cells, in percent of the base line height.
+    property TableCellPaddingX : Integer index 8 read GetInteger Write SetInteger;
+    // Vertical padding of table cells, in percent of the base line height.
+    property TableCellPaddingY : Integer index 9 read GetInteger Write SetInteger;
     property OnGetImage : TMarkdownImageEvent read GetOnGetImage Write SetOnGetImage;
-    property OnOpenURL : TOpenURLEvent Read FOnOpenURL Write FOnOpenURL;
-    property ScrollBars: TScrollStyle read FScrollBars write SetScrollBars default ssAutoVertical;
+    property OnOpenURL : TMarkdownOpenURLEvent Read FOnOpenURL Write FOnOpenURL;
+    property ScrollBars: TScrollStyle read FScrollBars write SetScrollBars default ssAutoBoth;
     property ScrolledLeft: integer read FScrolledLeft write SetScrolledLeft;
     property ScrolledTop: integer read FScrolledTop write SetScrolledTop;
     property SelectionColor: TColor read GetSelectionColor write SetSelectionColor;
     property SelectedText: String read GetSelectionText;
+    // Wrap long lines of fenced code blocks instead of scrolling horizontally.
+    property WrapCodeBlocks: Boolean read GetWrapCodeBlocks write SetWrapCodeBlocks default False;
   end;
 
-  { TMarkDownControl }
+  { TMarkdownControl }
 
-  TMarkDownControl = class(TCustomMarkDownControl)
+  TMarkdownControl = class(TCustomMarkdownControl)
   published
     property Align;
     property Anchors;
@@ -143,7 +177,7 @@ Type
     property DragMode;
     property Enabled;
     property Font;
-    property MarkDown;
+    property Markdown;
     property ParentBackground;
     property ParentBidiMode;
     property ParentColor;
@@ -153,6 +187,8 @@ Type
     property PopupMenu;
     property ScrollBars;
     property ShowHint;
+    property TableLinesColor;
+    property WrapCodeBlocks;
     property TabOrder;
     property TabStop;
     property Visible;
@@ -191,22 +227,22 @@ Type
 
 implementation
 
-uses markdown.processors,Clipbrd;
+uses Markdown.Processors, Clipbrd;
 
-{ TMarkDownControl }
+{ TMarkdownControl }
 
-procedure TCustomMarkDownControl.SetMarkDown(AValue: TStrings);
+procedure TCustomMarkdownControl.SetMarkdown(AValue: TStrings);
 begin
-  if FMarkDown=AValue then Exit;
-  FMarkDown.Assign(AValue);
+  if FMarkdown=AValue then Exit;
+  FMarkdown.Assign(AValue);
 end;
 
-function TCustomMarkDownControl.GetOnGetImage: TMarkdownImageEvent;
+function TCustomMarkdownControl.GetOnGetImage: TMarkdownImageEvent;
 begin
   Result:=FRenderer.OnGetImage;
 end;
 
-function TCustomMarkDownControl.GetColor(AIndex: Integer): TColor;
+function TCustomMarkdownControl.GetColor(AIndex: Integer): TColor;
 begin
   Case aIndex of
     0 : Result:=FRenderer.FontColor;
@@ -214,15 +250,18 @@ begin
     2 : Result:=FRenderer.FontQuoteColor;
     3 : Result:=FRenderer.FontHyperLinkColor;
     4 : Result:=FRenderer.BGCodeColor;
+    5 : Result:=FRenderer.TableLinesColor;
+  else
+    Result:=clNone;
   end;
 end;
 
-function TCustomMarkDownControl.GetDocument: TMarkDownDocument;
+function TCustomMarkdownControl.GetDocument: TMarkdownDocument;
 begin
   Result:=FRenderer.Document;
 end;
 
-function TCustomMarkDownControl.GetInteger(AIndex: Integer): Integer;
+function TCustomMarkdownControl.GetInteger(AIndex: Integer): Integer;
 begin
   Case aIndex of
     0 : Result:=FRenderer.BaseFontSize;
@@ -230,18 +269,40 @@ begin
     2 : Result:=FRenderer.ParagraphSpacing;
     3 : Result:=FRenderer.ExtraIndent;
     4 : Result:=FRenderer.ImageMargin;
+    5 : Result:=FRenderer.HeadingSpacing;
+    6 : Result:=FRenderer.ListItemSpacing;
+    7 : Result:=FRenderer.CodeBlockPadding;
+    8 : Result:=FRenderer.TableCellPaddingX;
+    9 : Result:=FRenderer.TableCellPaddingY;
+  else
+    Result:=0;
   end;
 end;
 
-function TCustomMarkDownControl.GetString(AIndex: Integer): string;
+function TCustomMarkdownControl.GetString(AIndex: Integer): string;
 begin
   Case aIndex of
     0 : Result:=FRenderer.FontName;
     1 : Result:=FRenderer.MonoFontName;
+    2 : Result:=FRenderer.BulletChar1;
+    3 : Result:=FRenderer.BulletChar2;
+    4 : Result:=FRenderer.BulletChar3;
+    5 : Result:=FRenderer.BaseDir;
+  else
+    Result:='';
   end;
 end;
 
-procedure TCustomMarkDownControl.SetRenderColor(AIndex: Integer; AValue: TColor);
+// Recalculate the layout after a change of a layout property.
+procedure TCustomMarkdownControl.LayoutChanged;
+
+begin
+  if not (csLoading in ComponentState) then
+    CalcLayout;
+end;
+
+
+procedure TCustomMarkdownControl.SetRenderColor(AIndex: Integer; AValue: TColor);
 begin
   Case aIndex of
     0 : FRenderer.FontColor:=aValue;
@@ -249,10 +310,12 @@ begin
     2 : FRenderer.FontQuoteColor:=aValue;
     3 : FRenderer.FontHyperLinkColor:=aValue;
     4 : FRenderer.BGCodeColor:=aValue;
+    5 : FRenderer.TableLinesColor:=aValue;
   end;
+  Invalidate;
 end;
 
-procedure TCustomMarkDownControl.SetInteger(AIndex: Integer; AValue: Integer);
+procedure TCustomMarkdownControl.SetInteger(AIndex: Integer; AValue: Integer);
 begin
   Case aIndex of
     0 : FRenderer.BaseFontSize:=aValue;
@@ -260,31 +323,41 @@ begin
     2 : FRenderer.ParagraphSpacing:=aValue;
     3 : FRenderer.ExtraIndent:=aValue;
     4 : FRenderer.ImageMargin:=aValue;
+    5 : FRenderer.HeadingSpacing:=aValue;
+    6 : FRenderer.ListItemSpacing:=aValue;
+    7 : FRenderer.CodeBlockPadding:=aValue;
+    8 : FRenderer.TableCellPaddingX:=aValue;
+    9 : FRenderer.TableCellPaddingY:=aValue;
   end;
+  LayoutChanged;
 end;
 
-procedure TCustomMarkDownControl.SetOnGetImage(AValue: TMarkdownImageEvent);
+procedure TCustomMarkdownControl.SetOnGetImage(AValue: TMarkdownImageEvent);
 begin
   FRenderer.OnGetImage:=aValue;
 end;
 
-procedure TCustomMarkDownControl.SetString(AIndex: Integer; AValue: string);
+procedure TCustomMarkdownControl.SetString(AIndex: Integer; const AValue: string);
 begin
   Case aIndex of
     0 : FRenderer.FontName:=aValue;
     1 : FRenderer.MonoFontName:=aValue;
+    2 : FRenderer.BulletChar1:=aValue;
+    3 : FRenderer.BulletChar2:=aValue;
+    4 : FRenderer.BulletChar3:=aValue;
+    5 : FRenderer.BaseDir:=aValue;
   end;
+  LayoutChanged;
 end;
 
-procedure TCustomMarkDownControl.SetScrollBars(AValue: TScrollStyle);
+procedure TCustomMarkdownControl.SetScrollBars(AValue: TScrollStyle);
 begin
   if FScrollBars = AValue then Exit;
   FScrollBars := AValue;
-  FScrollbarsNeedUpdate:=true;
-  UpdateScrollBars;
+  LayoutChanged;
 end;
 
-procedure TCustomMarkDownControl.SetScrolledLeft(AValue: integer);
+procedure TCustomMarkdownControl.SetScrolledLeft(AValue: integer);
 var
   OldScrolledLeft: Integer;
 begin
@@ -297,7 +370,7 @@ begin
   ScrollView(OldScrolledLeft-FScrolledLeft, 0);
 end;
 
-procedure TCustomMarkDownControl.SetScrolledTop(AValue: integer);
+procedure TCustomMarkdownControl.SetScrolledTop(AValue: integer);
 var
   OldScrolledTop: Integer;
 begin
@@ -310,44 +383,78 @@ begin
   ScrollView(0, OldScrolledTop-FScrolledTop);
 end;
 
-procedure TCustomMarkDownControl.DoMarkdownChanged(Sender: TObject);
+procedure TCustomMarkdownControl.DoMarkdownChanged(Sender: TObject);
 begin
+  FIsSelecting:=False;
+  FSelectionStart.LayoutItemIndex:=-1;
   if not (csLoading in ComponentState) then
-    ParseMarkDown;
+    ParseMarkdown;
 end;
 
-function TCustomMarkDownControl.GetMaxScrollLeft: integer;
+function TCustomMarkdownControl.DoMouseWheel(Shift: TShiftState; WheelDelta: Integer;
+  MousePos: TPoint): Boolean;
+
+var
+  lLines: Integer;
+
+begin
+  Result:=inherited DoMouseWheel(Shift, WheelDelta, MousePos);
+  if Result then
+    Exit;
+  lLines:=Mouse.WheelScrollLines;
+  if lLines<0 then
+    ScrolledTop:=ScrolledTop-Sign(WheelDelta)*(ClientHeight-FDefLineHeight)
+  else
+    ScrolledTop:=ScrolledTop-(WheelDelta*lLines*FDefLineHeight) div 120;
+  Result:=True;
+end;
+
+
+function TCustomMarkdownControl.DoMouseWheelHorz(Shift: TShiftState; WheelDelta: Integer;
+  MousePos: TPoint): Boolean;
+
+begin
+  Result:=inherited DoMouseWheelHorz(Shift, WheelDelta, MousePos);
+  if Result then
+    Exit;
+  ScrolledLeft:=ScrolledLeft+(WheelDelta*FDefLineHeight) div 120;
+  Result:=True;
+end;
+
+
+function TCustomMarkdownControl.GetMaxScrollLeft: integer;
 begin
   Result:=FCalculatedWidth-(FLastCalcClientWidth-2*BorderWidth);
   if Result<0 then Result:=0;
 end;
 
-function TCustomMarkDownControl.GetMaxScrollTop: integer;
+function TCustomMarkdownControl.GetMaxScrollTop: integer;
 begin
   Result:=FCalculatedHeight-(ClientHeight-2*BorderWidth);
   if Result<0 then Result:=0;
 end;
 
-constructor TCustomMarkDownControl.Create(AOwner: TComponent);
+constructor TCustomMarkdownControl.Create(AOwner: TComponent);
 begin
   inherited Create(AOwner);
-  FMarkDown:=TStringList.Create;
-  TStringList(FMarkDown).OnChange:=@DoMarkdownChanged;
-  FRenderer:=TMarkDownCanvasRenderer.Create(Nil);
+  FMarkdown:=TStringList.Create;
+  TStringList(FMarkdown).OnChange:=@DoMarkdownChanged;
+  FRenderer:=TMarkdownCanvasRenderer.Create(Nil);
   FDefLineHeight:=FRenderer.BaseFontSize*4 div 3;
   FIsSelecting := False;
-  FScrollBars := ssAutoVertical;
+  FScrollBars := ssAutoBoth;
   FSelectionStart.LayoutItemIndex := -1;
   FSelectionStart.CharOffset := 0;
   FSBVertShowing:=-1;
   FSBHorzShowing:=-1;
+  ControlStyle := ControlStyle + [csTripleClicks];
   TabStop := True;
   BorderStyle := bsSingle;
   BorderWidth := 0;
   AutoSize := True;
 end;
 
-procedure TCustomMarkDownControl.CalculatePreferredSize(
+procedure TCustomMarkdownControl.CalculatePreferredSize(
   var PreferredWidth, PreferredHeight: integer; WithThemeSpace: Boolean);
 const
   MaxWidgetSetHeight = 30000;
@@ -356,43 +463,52 @@ begin
   PreferredHeight := Min(FCalculatedHeight + 2*BorderWidth, MaxWidgetSetHeight);
 end;
 
-procedure TCustomMarkDownControl.ParseMarkDown;
+procedure TCustomMarkdownControl.ParseMarkdown;
 
 begin
-  FRenderer.ParseMarkdown(FMarkDown);
+  FRenderer.ParseMarkdown(FMarkdown);
   CalcLayout;
 end;
 
-procedure TCustomMarkDownControl.CalcLayout;
+procedure TCustomMarkdownControl.CalcLayout;
 var
-  HasVertSB: Boolean;
+  lReserveVertSB: Boolean;
 begin
   if not HandleAllocated then
     begin
     FLastClientWidth:=ClientWidth;
     FCalculatedWidth:=10;
     FCalculatedHeight:=10;
+    FLayoutNeeded:=True;
     exit;
     end;
+  FLayoutNeeded:=False;
+  FIsSelecting:=False;
+  FSelectionStart.LayoutItemIndex:=-1;
 
-  // compute layout as if there is a vertical scrollbar, to get a stable layout
-  HasVertSB:=FSBHorzShowing=ord(true);
+  // Lay out at the client width that excludes the vertical scrollbar
+  lReserveVertSB:=(FSBVertShowing<>Ord(True))
+                  and (ScrollBars in [ssBoth, ssVertical, ssAutoBoth, ssAutoVertical]);
 
   FLastClientWidth:=ClientWidth;
   FLastCalcClientWidth:=FLastClientWidth;
-  if not HasVertSB then
+  if lReserveVertSB then
     dec(FLastCalcClientWidth,GetSystemMetrics(SM_CXVSCROLL));
   if FLastCalcClientWidth<0 then FLastCalcClientWidth:=0;
 
+  FRenderer.TargetDPI:=Font.PixelsPerInch;
   FRenderer.CalculateLayout(Canvas,FLastCalcClientWidth,FCalculatedWidth,FCalculatedHeight);
+  FDefLineHeight:=Max(1,FRenderer.MeasureBaseLineHeight(Canvas));
 
   FScrollbarsNeedUpdate:=true;
   UpdateScrollBars;
   InvalidatePreferredSize;
   AdjustSize;
+  if not FInPaint then
+    Invalidate;
 end;
 
-procedure TCustomMarkDownControl.Click;
+procedure TCustomMarkdownControl.Click;
 var
   P : TPoint;
   URL : UTF8String;
@@ -401,19 +517,19 @@ begin
   if assigned(FOnOpenURL) then
     begin
     P:=ScreenToControl(Mouse.CursorPos);
-    if FRenderer.HitTestLink(P.X,P.Y,URL) then
+    if FRenderer.HitTestLink(P.X+ScrolledLeft,P.Y+ScrolledTop,URL) then
       FOnOpenURL(Self,URL);
     end;
 end;
 
-procedure TCustomMarkDownControl.CreateWnd;
+procedure TCustomMarkdownControl.CreateWnd;
 begin
   FSBHorzShowing:=-1;
   FSBVertShowing:=-1;
   inherited CreateWnd;
 end;
 
-procedure TCustomMarkDownControl.DestroyWnd;
+procedure TCustomMarkdownControl.DestroyWnd;
 begin
   inherited DestroyWnd;
   if Canvas <> nil then
@@ -422,82 +538,180 @@ begin
   FLastVertScrollInfo.cbSize := 0;
 end;
 
-procedure TCustomMarkDownControl.CopySelectionToClipBoard;
+procedure TCustomMarkdownControl.CopySelectionToClipBoard;
 
 begin
   Clipboard.AsText:=GetSelectionText;
 end;
 
-procedure TCustomMarkDownControl.KeyDown(var Key: Word; Shift: TShiftState);
+procedure TCustomMarkdownControl.LoadFromFile(const aFileName: string);
+
+var
+  lLines: TStrings;
+
 begin
+  lLines:=TStringList.Create;
+  try
+    lLines.LoadFromFile(aFileName);
+    FRenderer.BaseDir:=ExtractFileDir(ExpandFileName(aFileName));
+    FScrolledTop:=0;
+    FScrolledLeft:=0;
+    FMarkdown.Assign(lLines);
+  finally
+    lLines.Free;
+  end;
+end;
+
+
+procedure TCustomMarkdownControl.KeyDown(var Key: Word; Shift: TShiftState);
+
+var
+  lHandled: Boolean;
+
+begin
+  lHandled:=True;
   if (Shift=[ssCtrl]) and ((Key=Ord('C')) or (Key=VK_INSERT)) then
-    begin
-    Key:=0;
-    CopySelectionToClipBoard;
+    CopySelectionToClipBoard
+  else if (Shift=[]) or ((Shift=[ssCtrl]) and (Key in [VK_HOME,VK_END])) then
+    case Key of
+      VK_NEXT:  ScrolledTop:=ScrolledTop+ClientHeight-FDefLineHeight;
+      VK_PRIOR: ScrolledTop:=ScrolledTop-ClientHeight+FDefLineHeight;
+      VK_DOWN:  ScrolledTop:=ScrolledTop+FDefLineHeight;
+      VK_UP:    ScrolledTop:=ScrolledTop-FDefLineHeight;
+      VK_RIGHT: ScrolledLeft:=ScrolledLeft+FDefLineHeight div 2;
+      VK_LEFT:  ScrolledLeft:=ScrolledLeft-FDefLineHeight div 2;
+      VK_HOME:  ScrolledTop:=0;
+      VK_END:   ScrolledTop:=GetMaxScrollTop;
+    else
+      lHandled:=False;
     end
+  else
+    lHandled:=False;
+  if lHandled then
+    Key:=0
   else
     inherited KeyDown(Key, Shift);
 end;
 
-procedure TCustomMarkDownControl.Loaded;
+
+procedure TCustomMarkdownControl.WMGetDlgCode(var Message: TLMNoParams);
+
 begin
-  inherited Loaded;
-  ParseMarkDown;
+  inherited;
+  Message.Result:=Message.Result or DLGC_WANTARROWS;
 end;
 
-procedure TCustomMarkDownControl.MouseDown(Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
+
+procedure TCustomMarkdownControl.Loaded;
+begin
+  inherited Loaded;
+  ParseMarkdown;
+end;
+
+procedure TCustomMarkdownControl.MouseDown(Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
+
+var
+  lPoint, lStart, lEnd: TSelectionPoint;
+  lFound: Boolean;
+
 begin
   inherited MouseDown(Button, Shift, X, Y);
+  if CanFocus and not Focused then
+    SetFocus;
 
   if Button = mbLeft then
   begin
-    // Start text selection
-    FSelectionStart := FRenderer.HitTestText(X, Y);
-    if FSelectionStart.LayoutItemIndex <> -1 then
+    lPoint:=FRenderer.HitTestText(X+ScrolledLeft, Y+ScrolledTop);
+    if lPoint.LayoutItemIndex <> -1 then
     begin
-      FIsSelecting := True;
-      FRenderer.ClearSelection;
+      if [ssDouble,ssTriple]*Shift<>[] then
+        begin
+        if ssTriple in Shift then
+          lFound:=FRenderer.GetLineBounds(lPoint, lStart, lEnd)
+        else
+          lFound:=FRenderer.GetWordBounds(lPoint, lStart, lEnd);
+        if lFound then
+          begin
+          FSelectionStart:=lStart;
+          SelectTo(lEnd);
+          end;
+        FIsSelecting:=False;
+        end
+      else
+        begin
+        // Shift+click extends the selection from the existing anchor
+        if (ssShift in Shift) and (FSelectionStart.LayoutItemIndex<>-1) then
+          SelectTo(lPoint)
+        else
+          begin
+          FSelectionStart:=lPoint;
+          FRenderer.ClearSelection;
+          end;
+        FIsSelecting := True;
+        end;
       Invalidate;
     end;
   end;
 end;
 
-procedure TCustomMarkDownControl.MouseMove(Shift: TShiftState; X, Y: Integer);
 
-  procedure NormalizeSelection(aStart, aCurrent : TSelectionPoint; out P1, P2 : TSelectionPoint);
-  begin
-    if aStart.LayoutItemIndex>aCurrent.LayoutItemIndex then
-      begin
-      p1:=aCurrent;
-      p2:=aStart;
-      end
-    else
-      begin
-      p1:=aStart;
-      p2:=aCurrent;
-      end
-  end;
+// Select the text between the selection anchor and aPoint.
+procedure TCustomMarkdownControl.SelectTo(const aPoint: TSelectionPoint);
+
+begin
+  if (FSelectionStart.LayoutItemIndex>aPoint.LayoutItemIndex)
+     or ((FSelectionStart.LayoutItemIndex=aPoint.LayoutItemIndex)
+         and (FSelectionStart.CharOffset>aPoint.CharOffset)) then
+    FRenderer.SetSelection(aPoint,FSelectionStart)
+  else
+    FRenderer.SetSelection(FSelectionStart,aPoint);
+end;
+
+
+procedure TCustomMarkdownControl.MouseMove(Shift: TShiftState; X, Y: Integer);
 
 var
   CurrentPoint: TSelectionPoint;
-  P1,P2 : TSelectionPoint;
+  lURL : UTF8String;
 
 begin
   inherited MouseMove(Shift, X, Y);
 
+  UpdateLinkCursor(not FIsSelecting and not (ssLeft in Shift)
+                   and FRenderer.HitTestLink(X+ScrolledLeft, Y+ScrolledTop, lURL));
   if FIsSelecting and (ssLeft in Shift) then
   begin
-    CurrentPoint := FRenderer.HitTestText(X, Y);
+    if Y<0 then
+      ScrolledTop:=ScrolledTop-FDefLineHeight
+    else if Y>=ClientHeight then
+      ScrolledTop:=ScrolledTop+FDefLineHeight;
+    CurrentPoint := FRenderer.HitTestText(X+ScrolledLeft, Y+ScrolledTop);
     if CurrentPoint.LayoutItemIndex <> -1 then
     begin
-      NormalizeSelection(FSelectionStart, CurrentPoint, P1, P2);
-      FRenderer.SetSelection(P1,P2);
+      SelectTo(CurrentPoint);
       Invalidate;
     end;
   end;
 end;
 
-procedure TCustomMarkDownControl.MouseUp(Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
+// Show the hand cursor while over a link, restore the previous cursor otherwise.
+procedure TCustomMarkdownControl.UpdateLinkCursor(aOverLink: Boolean);
+
+begin
+  if aOverLink=FLinkCursorActive then
+    Exit;
+  FLinkCursorActive:=aOverLink;
+  if aOverLink then
+    begin
+    FSavedCursor:=Cursor;
+    Cursor:=crHandPoint;
+    end
+  else
+    Cursor:=FSavedCursor;
+end;
+
+
+procedure TCustomMarkdownControl.MouseUp(Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
 begin
   inherited MouseUp(Button, Shift, X, Y);
 
@@ -507,14 +721,14 @@ begin
   end;
 end;
 
-procedure TCustomMarkDownControl.Resize;
+procedure TCustomMarkdownControl.Resize;
 begin
   inherited Resize;
   if ClientWidth<>FLastClientWidth then
     CalcLayout;
 end;
 
-procedure TCustomMarkDownControl.ScrollView(DeltaX, DeltaY: Integer);
+procedure TCustomMarkdownControl.ScrollView(DeltaX, DeltaY: Integer);
 var
   ScrollArea: TRect;
   ScrollFlags: Integer;
@@ -523,6 +737,8 @@ begin
     Exit;
 
   FScrollbarsNeedUpdate:=true;
+  if not HandleAllocated then
+    Exit;
   ScrollFlags := SW_INVALIDATE or SW_ERASE;
   ScrollArea := ClientRect;
   InflateRect(ScrollArea, -BorderWidth, -BorderWidth);
@@ -531,7 +747,7 @@ begin
   UpdateScrollbars;
 end;
 
-procedure TCustomMarkDownControl.SetShowScrollBar(Which: Integer; AShow: Boolean);
+procedure TCustomMarkdownControl.SetShowScrollBar(Which: Integer; AShow: Boolean);
 begin
   if ((Which in [SB_Horz, SB_BOTH]) and (FSBHorzShowing<>Ord(AShow)))
   or ((Which in [SB_Vert, SB_BOTH]) and (FSBVertShowing<>Ord(AShow)))
@@ -544,7 +760,7 @@ begin
     FSBVertShowing:=Ord(AShow);
 end;
 
-procedure TCustomMarkDownControl.UpdateScrollBars;
+procedure TCustomMarkdownControl.UpdateScrollBars;
 var
   NeedHorzSB, NeedVertSB: Boolean;
   MaxScrollLeft, MaxScrollTop: Integer;
@@ -580,7 +796,7 @@ begin
       if (fScrollBars in [ssAutoBoth, ssAutoHorizontal])
           and not NeedHorzSB then
         begin
-        //DebugLn(['TCustomMarkDownControl.UpdateScrollbars Hide Horizontal.']);
+        //DebugLn(['TCustomMarkdownControl.UpdateScrollbars Hide Horizontal.']);
         ScrollInfo.nPos := 0;
         SetScrollInfo(Handle, SB_HORZ, ScrollInfo, False);
         FLastHorzScrollInfo.cbSize:=0;
@@ -588,7 +804,7 @@ begin
         end
       else
         begin
-        //DebugLn(['TCustomMarkDownControl.UpdateScrollbars Show Horizontal: nMin=',ScrollInfo.nMin,
+        //DebugLn(['TCustomMarkdownControl.UpdateScrollbars Show Horizontal: nMin=',ScrollInfo.nMin,
         //' nMax=',ScrollInfo.nMax,' nPage=',ScrollInfo.nPage,
         //' nPos=',ScrollInfo.nPos,' GetMaxScrollLeft=',MaxScrollLeft,
         //' ClientW=',ClientWidth, ' MaxRight=',FMaxRight]);
@@ -620,7 +836,7 @@ begin
       if (fScrollBars in [ssAutoBoth, ssAutoVertical])
           and not NeedVertSB then
         begin
-        //DebugLn(['TCustomMarkDownControl.UpdateScrollbars Hide Vertical.']);
+        //DebugLn(['TCustomMarkdownControl.UpdateScrollbars Hide Vertical.']);
         ScrollInfo.nPos := 0;
         SetScrollInfo(Handle, SB_Vert, ScrollInfo, False);
         FLastVertScrollInfo.cbSize:=0;
@@ -628,7 +844,7 @@ begin
         end
       else
         begin
-        //DebugLn(['TCustomMarkDownControl.UpdateScrollbars Show Vertical: nMin=',ScrollInfo.nMin,
+        //DebugLn(['TCustomMarkdownControl.UpdateScrollbars Show Vertical: nMin=',ScrollInfo.nMin,
         //' nMax=',ScrollInfo.nMax,' nPage=',ScrollInfo.nPage,
         //' nPos=',ScrollInfo.nPos,' GetMaxScrollLeft=',MaxScrollLeft,
         //' ClientW=',ClientWidth, ' MaxRight=',FMaxRight]);
@@ -645,7 +861,7 @@ begin
     end;
 end;
 
-procedure TCustomMarkDownControl.WMHScroll(var Msg: TLMScroll);
+procedure TCustomMarkdownControl.WMHScroll(var Msg: TLMScroll);
 begin
   case Msg.ScrollCode of
       // Scrolls to start / end of the text
@@ -667,7 +883,7 @@ begin
   end;
 end;
 
-procedure TCustomMarkDownControl.WMVScroll(var Msg: TLMScroll);
+procedure TCustomMarkdownControl.WMVScroll(var Msg: TLMScroll);
 begin
   case Msg.ScrollCode of
       // Scrolls to start / end of the text
@@ -689,43 +905,67 @@ begin
   end;
 end;
 
-procedure TCustomMarkDownControl.ClearSelection;
+procedure TCustomMarkdownControl.ClearSelection;
 begin
   FRenderer.ClearSelection;
   FIsSelecting := False;
+  FSelectionStart.LayoutItemIndex := -1;
   Invalidate;
 end;
 
-function TCustomMarkDownControl.GetSelectionText: String;
+function TCustomMarkdownControl.GetSelectionText: String;
 begin
   Result := FRenderer.GetSelectedText;
 end;
 
-function TCustomMarkDownControl.GetSelectionColor: TColor;
+function TCustomMarkdownControl.GetSelectionColor: TColor;
 begin
   Result := FRenderer.SelectionColor;
 end;
 
-procedure TCustomMarkDownControl.SetSelectionColor(AValue: TColor);
+procedure TCustomMarkdownControl.SetSelectionColor(AValue: TColor);
 begin
   FRenderer.SelectionColor := AValue;
+  Invalidate;
 end;
 
-destructor TCustomMarkDownControl.Destroy;
+function TCustomMarkdownControl.GetWrapCodeBlocks: Boolean;
+begin
+  Result:=FRenderer.WrapCodeBlocks;
+end;
+
+procedure TCustomMarkdownControl.SetWrapCodeBlocks(AValue: Boolean);
+begin
+  if FRenderer.WrapCodeBlocks=AValue then
+    Exit;
+  FRenderer.WrapCodeBlocks:=AValue;
+  LayoutChanged;
+end;
+
+destructor TCustomMarkdownControl.Destroy;
 begin
   FreeAndNil(FRenderer);
-  FreeAndNil(FMarkDown);
+  FreeAndNil(FMarkdown);
   inherited destroy;
 end;
 
-procedure TCustomMarkDownControl.Paint;
+procedure TCustomMarkdownControl.Paint;
 begin
-  Canvas.Brush.Color:=Color;
+  if FLayoutNeeded then
+    begin
+    FInPaint:=True;
+    try
+      CalcLayout;
+    finally
+      FInPaint:=False;
+    end;
+    end;
+  Canvas.Brush.Color:=GetColorResolvingParent;
   Canvas.Brush.Style:=bsSolid;
   Canvas.FillRect(0,0,Width,Height);
   if (FCalculatedWidth>0) and (FCalculatedHeight>0) then
     begin
-    FRenderer.BGColor:=Color;
+    FRenderer.BGColor:=GetColorResolvingParent;
     FRenderer.DrawLayout(Canvas,-ScrolledLeft,-ScrolledTop);
     end;
 end;

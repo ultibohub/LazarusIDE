@@ -6,7 +6,7 @@ interface
 
 uses
   Classes, SysUtils, Forms, Controls, Graphics, Dialogs, Buttons, StdCtrls, ExtCtrls,
-  markdown.control, markdown.processors, markdown.canvasrender;
+  Markdown.Control, Markdown.Processors, Markdown.CanvasRender;
 
 type
 
@@ -14,15 +14,19 @@ type
 
   TMainForm = class(TForm)
     btnFile: TButton;
-    ODMarkDown: TOpenDialog;
+    cbWrapCode: TCheckBox;
+    cbGitHubSpacing: TCheckBox;
+    ODMarkdown: TOpenDialog;
     procedure btnFileClick(Sender: TObject);
+    procedure cbGitHubSpacingChange(Sender: TObject);
+    procedure cbWrapCodeChange(Sender: TObject);
     procedure FormCreate(Sender: TObject);
     procedure FormKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
   private
-    FRender:TMarkDownCanvasRenderer;
-    PMarkDown: TMarkDownControl;
+    FRender:TMarkdownCanvasRenderer;
+    PMarkdown: TMarkdownControl;
     procedure DoGetImage(Sender: TObject; const aURL: string; var aImage: TPicture);
-    procedure DoOpenURL(Sender: TObject; aURL: String);
+    procedure DoOpenURL(Sender: TObject; const aURL: String);
     procedure RenderFile(const aFileName: string);
   public
 
@@ -46,26 +50,59 @@ const
 procedure TMainForm.btnFileClick(Sender: TObject);
 
 begin
-  with ODMarkDown do
+  with ODMarkdown do
     if Execute then
-      PMarkDown.MarkDown.LoadFromFile(FileName);
+      PMarkdown.LoadFromFile(FileName);
+end;
+
+procedure TMainForm.cbGitHubSpacingChange(Sender: TObject);
+
+begin
+  if cbGitHubSpacing.Checked then
+    begin
+    // Approximation of GitHub spacing, for a line height of 1.5 em
+    PMarkdown.ParagraphSpacing:=16;
+    PMarkdown.HeadingSpacing:=33;
+    PMarkdown.ListItemSpacing:=17;
+    PMarkdown.CodeBlockPadding:=67;
+    PMarkdown.TableCellPaddingX:=54;
+    PMarkdown.TableCellPaddingY:=25;
+    end
+  else
+    begin
+    PMarkdown.ParagraphSpacing:=10;
+    PMarkdown.HeadingSpacing:=0;
+    PMarkdown.ListItemSpacing:=0;
+    PMarkdown.CodeBlockPadding:=0;
+    PMarkdown.TableCellPaddingX:=25;
+    PMarkdown.TableCellPaddingY:=25;
+    end;
+end;
+
+procedure TMainForm.cbWrapCodeChange(Sender: TObject);
+
+begin
+  PMarkdown.WrapCodeBlocks:=cbWrapCode.Checked;
 end;
 
 procedure TMainForm.FormCreate(Sender: TObject);
 
 begin
-  PMarkDown:=TMarkDownControl.Create(Self);
-  PMarkDown.Parent:=Self;
-  PMarkDown.Left:=16;
-  PMarkDown.Top:=16;
-  PMarkDown.AnchorParallel(akRight,16,Self);
-  PMarkDown.AnchorToNeighbour(akBottom,16,btnFile);
-  PMarkDown.OnGetImage:=@DoGetImage;
-  PMarkDown.OnOpenURL:=@DoOpenURL;
-  PMarkDown.Visible:=True;
-  PMarkDown.MonoFontName:='Monospace';
-  if FileExists(DefaultFile) then
-    PMarkDown.MarkDown.LoadFromFile(DefaultFile);
+  PMarkdown:=TMarkdownControl.Create(Self);
+  PMarkdown.Parent:=Self;
+  PMarkdown.Left:=16;
+  PMarkdown.Top:=16;
+  PMarkdown.AnchorParallel(akRight,16,Self);
+  PMarkdown.AnchorToNeighbour(akBottom,16,btnFile);
+  PMarkdown.OnGetImage:=@DoGetImage;
+  PMarkdown.OnOpenURL:=@DoOpenURL;
+  PMarkdown.Visible:=True;
+  PMarkdown.MonoFontName:='Monospace';
+  ActiveControl:=PMarkdown;
+  if (ParamCount>0) and FileExists(ParamStr(1)) then
+    PMarkdown.LoadFromFile(ParamStr(1))
+  else if FileExists(DefaultFile) then
+    PMarkdown.LoadFromFile(DefaultFile);
 end;
 
 procedure TMainForm.FormKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
@@ -74,8 +111,8 @@ begin
   if ((Key=Ord('C')) or (Key=VK_INSERT)) and (Shift=[ssCtrl]) then
     begin
     // The control does this by itself, we do this only to be able to show the message
-    PMarkDown.CopySelectionToClipBoard;
-    ShowMessage('Selection copied to clipboard');
+    PMarkdown.CopySelectionToClipBoard;
+    ShowMessage('Selection copied to clipboard:'+LineEnding+'['+PMarkdown.SelectedText+']');
     end;
 end;
 
@@ -101,7 +138,7 @@ begin
     end;
 end;
 
-procedure TMainForm.DoOpenURL(Sender: TObject; aURL: String);
+procedure TMainForm.DoOpenURL(Sender: TObject; const aURL: String);
 begin
   OpenURL(aURL);
 end;

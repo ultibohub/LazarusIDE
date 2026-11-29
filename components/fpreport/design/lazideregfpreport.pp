@@ -94,6 +94,7 @@ Uses
   frmfpreportalignelements,
   regfpdesigner,
   LResources,
+  PropEdits,
   frmideselectreportdata;
 
 
@@ -375,8 +376,8 @@ begin
       If Execute then
          If Component is TFPJSONReport then
            begin
-           N:=J.Name;
            J:=Component as TFPJSONReport;
+           N:=J.Name;
            J.Clear;
            J.LoadFromFile(FileName);
            J.DesignTimeJSON.Clear;
@@ -400,6 +401,8 @@ begin
     4 : SaveReport;
     5 : LoadReport;
   end;
+  if Assigned(GlobalDesignHook) then
+    GlobalDesignHook.RefreshPropertyValues;
 end;
 
 function TFPReportComponentEditor.GetVerb(Index: Integer): string;
