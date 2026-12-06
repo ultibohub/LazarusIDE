@@ -74,13 +74,13 @@ type
   TDbgLinuxThread = class(TDbgThread)
   private
     FExceptionSignal: cint;
-    FIsPaused, FInternalPauseRequested, FIsInInternalPause: boolean;
+    FIgnoreSicCont: boolean;
+    FIsPaused, FIsInInternalPause: boolean;
     FHasExited: Boolean;
     FIsSteppingBreakPoint: boolean;
     function GetName: String; override;
   protected
-    function RequestInternalPause: Boolean;
-    function CheckSignalForPostponing(AWaitedStatus: cint): Boolean;
+    function CheckSignalForPostponing(AWaitedStatus: cint; AnSigContPending: Boolean = False): Boolean;
     procedure ResetPauseStates; virtual;
   public
     procedure ClearExceptionSignal; override;
@@ -95,6 +95,7 @@ type
   TDbgLinuxProcess = class(TDbgx86Process)
   private
     FPostponedSignals: TFpDbgLinuxSignalQueue;
+    FSigContPending: boolean;
     FStatus: cint;
     FProcessStarted, FDoneFirstWait: boolean;
     FProcProcess: TProcessWithRedirect;
@@ -345,31 +346,8 @@ begin
     Result := inherited GetName;
 end;
 
-function TDbgLinuxThread.RequestInternalPause: Boolean;
-begin
-  Result := False;
-  if FHasExited then begin
-    DebugLn(DBG_VERBOSE, ['PauseRequest for exited Thread ', ID]);
-    exit;
-  end;
-  if FInternalPauseRequested or FIsPaused then
-    exit;
-
-  result := fpkill(ID, SIGSTOP)=0;
-  {$IFDEF DebuglnLinuxDebugEvents}
-  debugln(FPDBG_LINUX, 'TDbgLinuxThread.RequestInternalPause fpkill(%d, SIGSTOP) => %s', [ID, dbgs(Result)]);
-  {$ENDIF}
-  if not result then
-    begin
-    // TODO: errChld -> remove thread
-    DebugLn(DBG_WARNINGS, 'Failed to send SIGTSTOP to process %d. Errno: %d',[ID, errno]);
-    exit;
-    end;
-
-  FInternalPauseRequested := True;
-end;
-
-function TDbgLinuxThread.CheckSignalForPostponing(AWaitedStatus: cint): Boolean;
+function TDbgLinuxThread.CheckSignalForPostponing(AWaitedStatus: cint; AnSigContPending: Boolean
+  ): Boolean;
 var
   st: longint;
 begin
@@ -389,10 +367,15 @@ begin
 
   if WIFSTOPPED(AWaitedStatus) then begin
     st := wstopsig(AWaitedStatus);
-    if {FInternalPauseRequested and} (st = SIGSTOP) then begin
-      DebugLn(DBG_VERBOSE and not FInternalPauseRequested, 'Received SigStop, but had not (yet) requested it. TId=', [Id]);
-      FInternalPauseRequested := False;
+    if (st = SIGSTOP) then begin
       FIsInInternalPause := True;
+      // no postpone
+    end
+
+    else
+    if (st = SIGCONT) and AnSigContPending then begin
+      FIsInInternalPause := True;
+      FIgnoreSicCont := True;
       // no postpone
     end
 
@@ -409,7 +392,9 @@ begin
   end
 
   else
-  if wifexited(AWaitedStatus) and (ID <> Process.ProcessID) then begin
+  if ( wifexited(AWaitedStatus) or wifsignaled(AWaitedStatus) ) and
+     (ID <> Process.ProcessID)
+  then begin
     FHasExited := True;
   end
 
@@ -432,6 +417,7 @@ end;
 procedure TDbgLinuxThread.ClearExceptionSignal;
 begin
   FExceptionSignal := 0;
+  FIgnoreSicCont := false;
 end;
 
 { TDbgLinuxProcess }
@@ -969,14 +955,22 @@ function TDbgLinuxProcess.CheckForConsoleOutput(ATimeOutMs: integer): integer;
 Var
   f: TfdSet;
   sleepytime: ttimeval;
+  e: LongInt;
 begin
   if FMasterPtyFd = -1 then
-    exit(0);
+    exit(-1);
   sleepytime.tv_sec := ATimeOutMs div 1000;
   sleepytime.tv_usec := (ATimeOutMs mod 1000)*1000;
   FpFD_ZERO(f);
   fpFD_SET(FMasterPtyFd,f);
   result := fpselect(FMasterPtyFd+1,@f,nil,nil,@sleepytime);
+  if Result < 0 then begin
+    e := fpgeterrno;
+    if e = ESysEINTR then
+      Result := 0
+    else
+      debugln(DBG_VERBOSE, ['CheckForConsoleOutput error: ',e]);
+  end;
 end;
 
 function TDbgLinuxProcess.GetConsoleOutput: string;
@@ -1089,14 +1083,25 @@ begin
 end;
 
 function TDbgLinuxProcess.Continue(AProcess: TDbgProcess; AThread: TDbgThread; SingleStep: boolean): boolean;
-  function CheckNoError: Boolean;
+  function CheckNoError(t: TDbgThread = nil): Boolean;
   var
     e: integer;
   begin
     e := fpgeterrno;
     Result := e = 0;
-    if not Result then
+    if not Result then begin
       DebugLn(DBG_WARNINGS, 'Failed to continue process. Errcode: '+inttostr(e));
+      // Ptrace should returen ESysESRCH
+      if ((e = ESysECHILD) or (e = ESysESRCH) ) and
+         (t <> nil)
+      then begin
+        (* This check relies on that the thread had been paused *)
+        // Controller.ProcessLoop currently does not check the result of Continue.
+        // mark the thread, and the next AnalyseDebugEvent will deal with it
+        TDbgLinuxThread(t).FHasExited := true;
+        TDbgLinuxThread(t).FIsPaused := true;
+      end;
+    end;
   end;
 
 var
@@ -1118,7 +1123,7 @@ begin
     AThread.BeforeContinue;
     fpPTrace(PTRACE_KILL, AThread.ID, pointer(1), nil);
     TDbgLinuxThread(AThread).ResetPauseStates;
-    Result := CheckNoError;
+    Result := CheckNoError(AThread);
     exit;
   end;
   if assigned(AThread) and not FThreadMap.HasId(AThread.ID) then begin
@@ -1155,7 +1160,7 @@ begin
 
           TDbgLinuxThread(ThreadToContinue).ResetPauseStates;
           ThreadToContinue.FIsPaused := True;
-          if CheckNoError then begin
+          if CheckNoError(ThreadToContinue) then begin
             PID := fpWaitPid(ThreadToContinue.ID, WaitStatus, __WALL);
             if PID <> ThreadToContinue.ID then begin
               DebugLn(DBG_WARNINGS, ['XXXXX Error single stepping other thread ', ThreadToContinue.ID, ' waitpid got ', PID, ', ',WaitStatus, ' err ', Errno]);
@@ -1198,7 +1203,7 @@ begin
     FSingleSteppingThreadID := AThread.ID;
     fpPTrace(PTRACE_SINGLESTEP, AThread.ID, pointer(1), pointer(TDbgLinuxThread(AThread).FExceptionSignal));
     TDbgLinuxThread(AThread).ResetPauseStates;
-    Result := CheckNoError;
+    Result := CheckNoError(AThread);
     exit;
   end;
 
@@ -1216,7 +1221,7 @@ begin
       Debugln(FPDBG_LINUX, ['RUN other TID: ', ThreadToContinue.ID]);
       {$ENDIF}
       fpPTrace(PTRACE_CONT, ThreadToContinue.ID, pointer(1), pointer(ThreadToContinue.FExceptionSignal));
-      CheckNoError; // only log
+      CheckNoError(ThreadToContinue); // only log
       ThreadToContinue.ResetPauseStates;
     end;
   end;
@@ -1233,7 +1238,7 @@ begin
     else
       fpPTrace(PTRACE_CONT, AThread.ID, pointer(1), pointer((TDbgLinuxThread(AThread).FExceptionSignal)));
     TDbgLinuxThread(AThread).ResetPauseStates;
-    Result := CheckNoError;
+    Result := CheckNoError(AThread);
   end;
 
   {$IFDEF DebuglnLinuxDebugEvents}
@@ -1249,6 +1254,7 @@ begin
   ThreadIdentifier:=-1;
   ProcessIdentifier:=-1;
 
+  fpseterrno(0);
   if FSingleSteppingThreadID <> -1 then begin
     PID:=FpWaitPid(FSingleSteppingThreadID, FStatus, __WALL);
     if PID <> FSingleSteppingThreadID then
@@ -1263,7 +1269,8 @@ begin
   result := PID<>-1;
   if not result then begin
     e := fpgeterrno;
-    if e = ESysECHILD then
+    // WaitPid should return ESysECHILD;
+    if ((e = ESysECHILD) or (e = ESysESRCH) ) then
     begin
       FIsTerminating := True; // process is gone
       GotExitProcess := True; // nothing left to wait for, let ProcessLoop exit
@@ -1324,6 +1331,9 @@ var
   Pid: THandle;
   WaitStatus: cint;
   it: TThreadMapUnLockedEnumerator;
+  SigSendStatus: (ssInitNone, ssNone, ssStop, ssCont, ssContStop);
+  SigSendCount: integer;
+  e: longint;
 begin
   if AThread = nil then begin // should not happen... / just assume the most likely safe failbacks
     if FIsTerminating then
@@ -1436,11 +1446,24 @@ begin
           TDbgLinuxThread(AThread).FExceptionSignal:=SIGKILL;
           result := deException;
           end;
+
         end;
       SIGSTOP:
         begin
           // New thread (stopped within the new thread)
           result := deInternalContinue;
+        end;
+      SIGCONT:
+        begin
+          if FSigContPending or TDbgLinuxThread(AThread).FIgnoreSicCont then begin
+            result := deInternalContinue;
+            FSigContPending := False;
+          end
+          else begin
+            ExceptionClass:='Unknown exception code '+inttostr(wstopsig(FStatus));
+            TDbgLinuxThread(AThread).FExceptionSignal:=wstopsig(FStatus);
+            result := deException;
+          end;
         end
       else
         begin
@@ -1467,33 +1490,140 @@ begin
     {$IFDEF DebuglnLinuxDebugEvents}
     debuglnenter('STOP ALL THREADS');
     {$ENDIF}
+
     // Signal all other threads to pause
+    (* - Signals are sent to the process's queue and can end up with any thread that
+         is not yet paused.
+       - Some kernels may loose a SigStop, if the target is creating/exiting threads.
+         Exact reason is not known.
+         But it can be observed that if the loop collects signals for threads, then
+         the SigStop send by the debugger ends up in ShdPnd and will never by delivered.
+         That is despite threads are available to take it.
+         => In this case we can send a SigCont. This clears the SigStop.
+            We receive the SigCont, so we do not need a SigStop for the thread that gets this.
+         Once SigCont was sent we need to "catch it". If the SigStop still comes in,
+         the SigCount may be pushed into the next round (after the next Continue)
+
+       - Either Sig may also have been sent to a thread that then instead received
+         termination. Then, also, the signal leaks into the next round (and shall
+         be causing a deInternalContinue)
+    *)
+
+    SigSendStatus := ssInitNone;
+    SigSendCount  := 0;
     for TDbgThread(ThreadToPause) in FThreadMap do begin
       if (ThreadToPause <> AThread) then begin
-        while  (not ThreadToPause.FIsPaused) do begin
+        while (not ThreadToPause.FIsPaused) and (Result <> deExitProcess) do begin
 
           // Check if any thread is already interrupted
           while ExistsPendingSignal(Pid, WaitStatus, ThreadSignaled, True) do begin
+            // The signal we injected can't have gone to an unknown thread => that would have gotten its own signal for being created
             if (ThreadSignaled = nil) or
-               (ThreadSignaled.CheckSignalForPostponing(WaitStatus))
+               (ThreadSignaled.CheckSignalForPostponing(WaitStatus, FSigContPending))
             then
               FPostponedSignals.AddSignal(PID, WaitStatus);
+
+            if ThreadSignaled <> nil then begin
+              if ((WaitStatus and $FFFFFF) = (SIGCONT << 8) + $7F) then begin
+                FSigContPending := False;
+                case SigSendStatus of
+                  ssCont:     SigSendStatus := ssNone;
+                  ssContStop: SigSendStatus := ssStop;
+                  // ssStop // remains ssStop
+                end;
+              end
+              else
+              if ((WaitStatus and $FFFFFF) = (SIGSTOP << 8) + $7F) then begin
+                if not FSigContPending then
+                  SigSendStatus := ssNone
+                else
+                  case SigSendStatus of
+                    ssStop:     SigSendStatus := ssNone;
+                    ssContStop: SigSendStatus := ssCont;
+                  end;
+              end;
+            end;
           end;
+
+          // Collected all signals from earlier, and haven't sent SigCont in this round yet
+          if SigSendStatus = ssInitNone then begin
+            FSigContPending := False;
+            SigSendStatus := ssNone;
+          end;
+
           if ThreadToPause.FIsPaused or ThreadToPause.FHasExited then
             break;
 
-          DebugLn(DBG_VERBOSE and (ThreadToPause.FInternalPauseRequested), ['Re-Request Internal pause for ', ThreadToPause.ID]);
-          ThreadToPause.FInternalPauseRequested:=false;
-          if not ThreadToPause.RequestInternalPause then // will fail, if already paused
-             break;
 
-          if ExistsPendingSignal(Pid, WaitStatus, ThreadSignaled, False) then begin
-            if (ThreadSignaled = nil) or
-               (ThreadSignaled.CheckSignalForPostponing(WaitStatus))
-            then
-              FPostponedSignals.AddSignal(PID, WaitStatus);
+          // no further signal coming in
+          case SigSendStatus of
+            ssStop: begin
+                inc(SigSendCount);
+                case SigSendCount of
+                   0.. 3: sleep(1);
+                   4.. 9: sleep(3);
+                  10..19: sleep(5);
+                  else begin
+                      fpkill(ProcessID, SIGCONT);
+                      FSigContPending := True;
+                      SigSendStatus := ssCont;
+                      SigSendCount  := 0;
+                    end;
+                end;
+                system.continue;
+              end;
+            ssCont: begin
+                inc(SigSendCount);
+                case SigSendCount of
+                   0.. 3: sleep(1);
+                   4.. 9: sleep(3);
+                  10..19: sleep(5);
+                  20..29: sleep(8);
+                  else begin
+                      DebugLn(['Warning: no reaction to SigCont']);
+                      fpkill(ProcessID, SIGStop);
+                      SigSendStatus := ssContStop;
+                      SigSendCount  := 0;
+                    end;
+                end;
+                system.continue;
+              end;
+
+            ssContStop: begin
+                inc(SigSendCount);
+                case SigSendCount of
+                   0.. 3: sleep(1);
+                   4.. 9: sleep(3);
+                  10..19: sleep(5);
+                  20..49: sleep(8);
+                  else begin
+                      DebugLn(['Warning: no reaction to 2nd SigStop']);
+                      fpkill(ProcessID, SIGCONT);
+                      SigSendStatus := ssCont;
+                      SigSendCount  := 0;
+                    end;
+                end;
+                system.continue;
+              end;
+            else begin
+                SigSendStatus := ssNone;
+
+                fpseterrno(0);
+                if fpkill(Process.ProcessID, SIGSTOP) <> 0 then begin
+                  e := fpgeterrno;
+                  debugln(['Failed to send SigStop: ', e]);
+                  // fpKill returns ESysESRCH
+                  if ((e = ESysECHILD) or (e = ESysESRCH) ) then begin
+                    Result := deExitProcess;
+                    break;
+                  end;
+                  sleep(20); // and try again
+                  system.continue;
+                end;
+
+                SigSendStatus := ssStop;
+              end;
           end;
-
         end;
       end;
     end;
