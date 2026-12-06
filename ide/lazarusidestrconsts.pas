@@ -3368,6 +3368,7 @@ resourcestring
   srkmecWordCompletion            = 'Word Completion';
   lisMenuCompleteCode             = 'Complete Code';
   lisMenuCompleteCodeInteractive  = 'Complete Code (with dialog)';
+  lisMenuFormatSource             = 'Format Source';
   lisUseUnit                      = 'Add Unit to Uses Section';
   lisMenuUseUnit                  = 'Add Unit to Uses Section ...';
   srkmecShowCodeContext           = 'Show Code Context';
@@ -6317,6 +6318,13 @@ resourcestring
   optEdCompleteCancelIfJustOpenedOrCaret = 'Cancel, if just opened, or caret at start (not on '
     +'repeat key)';
   optEdCompleteCancelIfOpenedByDot = 'Cancel, if opened by dot';
+  optEdCompleteManagePresetChoicesForCon = 'Dialog presets';
+  optEdCompleteRemoveStoredChoicesForSel = 'Uncheck to remove stored choices for dialogs';
+  optEdCompleteThereAreNoStoredChoicesFo = 'There are no stored choices for any dialogs';
+  optEdCompleteSaveAllModifiedSourceFile = 'Save all modified source files?';
+  optEdCompleteSaveAllModifiedFilesBefor = 'Save all modified files before IDE rebuild';
+  optEdCompleteAlwaysSave = 'Always save';
+  optEdCompleteNeverSave = 'Never save';
 
 implementation
 

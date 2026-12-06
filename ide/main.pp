@@ -146,6 +146,7 @@ uses
   debugger_general_options, debugger_class_options, debugger_eventlog_options,
   codeexplorer_update_options, codeexplorer_categories_options,
   codeobserver_options, help_general_options, env_file_filters,
+  EnvQuestionDlgPresetsFrame, IdeRegisteredQuestionDialogs,
   // project option frames
   project_application_options, project_forms_options, project_lazdoc_options,
   project_save_options, project_versioninfo_options, project_i18n_options,
@@ -291,6 +292,7 @@ type
     procedure mnuSourceEncloseBlockClicked(Sender: TObject);
     procedure mnuSourceEncloseInIFDEFClicked(Sender: TObject);
     procedure mnuSourceCompleteCodeInteractiveClicked(Sender: TObject);
+    procedure mnuSourceFormatSourceClicked(Sender: TObject);
     procedure mnuSourceUseUnitClicked(Sender: TObject);
     procedure mnuSourceSyntaxCheckClicked(Sender: TObject);
     procedure mnuSourceGuessUnclosedBlockClicked(Sender: TObject);
@@ -488,6 +490,7 @@ type
     procedure SrcNoteBookClickLink(Sender: TObject;
       {%H-}Button: TMouseButton; {%H-}Shift: TShiftstate; X, Y: Integer);
     procedure SrcNoteBookMouseLink(Sender: TObject; X, Y: Integer; var AllowMouseLink: Boolean);
+    procedure SrcNotebookSymbolsInvalidated(Sender: TObject);
     procedure SrcNotebookDeleteLastJumPoint(Sender: TObject);
     procedure SrcNotebookEditorActived(Sender: TObject);
     procedure SrcNotebookEditorPlaceBookmark(Sender: TObject; var Mark: TSynEditMark);
@@ -976,6 +979,7 @@ type
     procedure DoFindDeclarationAtCursor;
     procedure DoFindDeclarationAtCaret(const LogCaretXY: TPoint);
     function DoFindRenameIdentifier(Rename: boolean): TModalResult;
+    procedure DoFormatSource;
     function DoFindUsedUnitReferences: boolean;
     function DoShowAbstractMethods: TModalResult;
     function DoRemoveEmptyMethods: TModalResult;
@@ -2401,6 +2405,7 @@ begin
   SourceEditorManager.OnPopupMenu := @SrcNoteBookPopupMenu;
   SourceEditorManager.OnNoteBookCloseQuery := @SrcNoteBookCloseQuery;
   SourceEditorManager.OnPackageForSourceEditor := @PkgBoss.GetPackageOfSourceEditor;
+  SourceEditorManager.OnSymbolsInvalidated := @SrcNotebookSymbolsInvalidated;
   DebugBoss.ConnectSourceNotebookEvents;
 
   OnSearchResultsViewSelectionChanged := @SearchResultsViewSelectionChanged;
@@ -2910,6 +2915,7 @@ begin
     itmSourceEncloseBlock.OnClick:=@mnuSourceEncloseBlockClicked;
     itmSourceEncloseInIFDEF.OnClick:=@mnuSourceEncloseInIFDEFClicked;
     itmSourceCompleteCodeInteractive.OnClick:=@mnuSourceCompleteCodeInteractiveClicked;
+    itmSourceFormatSource.OnClick:=@mnuSourceFormatSourceClicked;
     itmSourceUseUnit.OnClick:=@mnuSourceUseUnitClicked;
     // CodeTool Checks
     itmSourceSyntaxCheck.OnClick := @mnuSourceSyntaxCheckClicked;
@@ -3164,6 +3170,7 @@ begin
     itmSourceEncloseBlock.Command:=GetIdeCmdRegToolBtn(ecSelectionEnclose);
     itmSourceEncloseInIFDEF.Command:=GetIdeCmdRegToolBtn(ecSelectionEncloseIFDEF);
     itmSourceCompleteCodeInteractive.Command:=GetIdeCmdRegToolBtn(ecCompleteCodeInteractive);
+    itmSourceFormatSource.Command:=GetIdeCmdRegToolBtn(ecFormatSource);
     itmSourceUseUnit.Command:=GetIdeCmdRegToolBtn(ecUseUnit);
 
     itmSourceSyntaxCheck.Command:=GetIdeCmdRegToolBtn(ecSyntaxCheck);
@@ -3811,6 +3818,7 @@ begin
   ecProjectInspector:         DoShowProjectInspector;
   ecExtToolFirst..ecExtToolLast: ExternalUserTools.DoRun(Command-ecExtToolFirst,false);
   ecSyntaxCheck:              DoCheckSyntax;
+  ecFormatSource:             DoFormatSource;
   ecGuessUnclosedBlock:       DoJumpToGuessedUnclosedBlock(true);
   {$IFDEF GuessMisplacedIfdef}
   ecGuessMisplacedIFDEF:      DoJumpToGuessedMisplacedIFDEF(true);
@@ -4214,6 +4222,9 @@ begin
   begin
     CurWordAtCursor := ASrcEdit.GetWordAtCurrentCaret;
 
+    if SourceEditorManager.LanguageProviderFor(ASrcEdit)<>nil then
+      IdentFound := True
+    else
     if ASrcEdit.EditorComponent.Highlighter is TSynPasSyn then begin
       xy := ASrcEdit.EditorComponent.CaretXY;
       cont := False;
@@ -4299,6 +4310,8 @@ begin
   IDECommandList.FindIDECommand(ecUseUnit).Enabled := Editable;
 
   IDECommandList.FindIDECommand(ecInsertCVSAuthor).Enabled := Editable;
+  IDECommandList.FindIDECommand(ecFormatSource).Enabled := Editable
+    and (SourceEditorManager.FormatterFor(ASrcEdit)<>nil);
   IDECommandList.FindIDECommand(ecInsertCVSDate).Enabled := Editable;
   IDECommandList.FindIDECommand(ecInsertCVSHeader).Enabled := Editable;
   IDECommandList.FindIDECommand(ecInsertCVSID).Enabled := Editable;
@@ -8244,6 +8257,8 @@ begin
     ExCommand.Execute(self);
 end;
 
+const
+  DLG_PRESET_BEFORE_BUILD_IDE = 'Laz_SaveUnitsBeforeBuildIDE';
 function TMainIDE.DoBuildLazarusSub(Flags: TBuildLazarusFlags): TModalResult;
 var
   IDEBuildFlags: TBuildLazarusFlags;
@@ -8274,13 +8289,18 @@ begin
   SourceEditorManager.ClearErrorLines;
 
   if SourceEditorManager.SomethingModified then begin
-    Result:=IDEMessageDialog(lisSaveChanges, lisSaveAllModified,
-      mtconfirmation, [mbYes, mbNo, mbCancel]);
-    if Result in [mrAbort, mrCancel] then begin
-      DebugLn('Error: (lazarus) TMainIDE.DoBuildLazarus: failed because saving failed');
-      exit;
+    if not UserSetDialogChoices.GetUserSetChoice(DLG_PRESET_BEFORE_BUILD_IDE, Result) then begin
+      Result := IDEQuestionDialog(lisSaveChanges, optEdCompleteSaveAllModifiedSourceFile,
+        mtconfirmation, [mrYes, mrNo, mrCancel, mrYesToAll, optEdCompleteAlwaysSave, mrNoToAll, optEdCompleteNeverSave]);
+      if Result in [mrAbort, mrCancel] then begin
+        DebugLn('Error: (lazarus) TMainIDE.DoBuildLazarus: failed because saving failed');
+        exit;
+      end
+      else
+      if Result in [mrYesToAll, mrNoToAll] then
+        UserSetDialogChoices.ApplyUserSetChoice(DLG_PRESET_BEFORE_BUILD_IDE, Result);
     end;
-    if Result = mrYes then
+    if Result in [mrYes, mrYesToAll] then
       DoSaveAll([sfCheckAmbiguousFiles,sfSaveNonProjectFiles]);
   end;
 
@@ -11189,7 +11209,12 @@ var
   NewTool: TCodeTool;
   NewOrigPos: TCodeXYPosition;
   ProcNode, ImplementationNode: TCodeTreeNode;
+  lProvider: TSourceEditorLanguageProvider;
 begin
+  ActiveSrcEdit:=SourceEditorManager.ActiveEditor;
+  lProvider:=SourceEditorManager.LanguageProviderFor(ActiveSrcEdit);
+  if (lProvider<>nil) and (lProvider.FindDeclaration(ActiveSrcEdit,LogCaretXY)<>sprNotHandled) then
+    exit;
   ActiveSrcEdit:=nil;
   if not BeginCodeTool(ActiveSrcEdit,ActiveUnitInfo,[]) then exit;
   {$IFDEF IDE_DEBUG}
@@ -11262,8 +11287,28 @@ begin
   {$IFDEF IDE_MEM_CHECK}CheckHeapWrtMemCnt('TMainIDE.DoFindDeclarationAtCaret B');{$ENDIF}
 end;
 
-function TMainIDE.DoFindRenameIdentifier(Rename: boolean): TModalResult;
+procedure TMainIDE.DoFormatSource;
+var
+  lSrcEdit: TSourceEditor;
+  lFormatter: TSourceEditorFormatter;
 begin
+  lSrcEdit:=SourceEditorManager.ActiveEditor;
+  lFormatter:=SourceEditorManager.FormatterFor(lSrcEdit);
+  if (lFormatter=nil) or lSrcEdit.ReadOnly then exit;
+  lFormatter.FormatSource(lSrcEdit,lSrcEdit.SelectionAvailable);
+end;
+
+
+function TMainIDE.DoFindRenameIdentifier(Rename: boolean): TModalResult;
+var
+  lSrcEdit: TSourceEditor;
+  lProvider: TSourceEditorLanguageProvider;
+begin
+  lSrcEdit:=SourceEditorManager.ActiveEditor;
+  lProvider:=SourceEditorManager.LanguageProviderFor(lSrcEdit);
+  if (lProvider<>nil)
+  and (lProvider.FindReferences(lSrcEdit,lSrcEdit.EditorComponent.LogicalCaretXY,Rename)<>sprNotHandled) then
+    exit(mrOk);
   Result:=FindRenameIdentExec.DoFindRenameIdentifier(true,Rename,nil);
 end;
 
@@ -12213,6 +12258,7 @@ var
   AtomStartPos, AtomEndPos, tid, st: integer;
   aWatch: TCurrentWatch;
   CStack: TIdeCallStack;
+  lProvider: TSourceEditorLanguageProvider;
 begin
   //DebugLn(['TMainIDE.SrcNotebookShowHintForSource START']);
   if (SrcEdit=nil) then exit;
@@ -12227,7 +12273,19 @@ begin
   debugln('[TMainIDE.SrcNotebookShowHintForSource] ************ ',ActiveUnitInfo.Source.Filename,' X=',CaretPos.X,' Y=',CaretPos.Y);
   {$ENDIF}
   HasHint:=false;
-  if EditorOpts.AutoToolTipSymbTools then
+  lProvider:=nil;
+  if (ToolStatus<>itDebugger) and (EditorOpts.AutoToolTipSymbTools or not AutoShown) then
+    lProvider:=SourceEditorManager.LanguageProviderFor(SrcEdit);
+  if lProvider<>nil then
+  begin
+    case lProvider.GetHint(SrcEdit,CaretPos,AutoShown,BaseURL,SmartHintStr) of
+      sprPending: exit;
+      sprHandled: HasHint:=SmartHintStr<>'';
+      sprNotHandled: lProvider:=nil;
+    end;
+    if (lProvider<>nil) and not HasHint then exit;
+  end;
+  if (lProvider=nil) and EditorOpts.AutoToolTipSymbTools then
   begin
     {$IFDEF IDE_MEM_CHECK}CheckHeapWrtMemCnt('TMainIDE.SrcNotebookShowHintForSource A');{$ENDIF}
     if TIDEHelpManager(HelpBoss).GetHintForSourcePosition(ActiveUnitInfo.Filename,
@@ -12922,6 +12980,14 @@ begin
   {$ENDIF}
 end;
 
+procedure TMainIDE.SrcNotebookSymbolsInvalidated(Sender: TObject);
+// Passes a language provider symbol change to the Code Explorer
+begin
+  if CodeExplorerView<>nil then
+    CodeExplorerView.ProviderSymbolsInvalidated(TSourceEditorInterface(Sender));
+end;
+
+
 procedure TMainIDE.SrcNoteBookMouseLink(Sender: TObject; X, Y: Integer;
   var AllowMouseLink: Boolean);
 var
@@ -12930,12 +12996,18 @@ var
   NewX, NewY, NewTopLine, BlockTopLine, BlockBottomLine: integer;
   SrcEdit: TSourceEditor;
   FindFlags: TFindSmartFlags;
+  lProvider: TSourceEditorLanguageProvider;
 begin
   SrcEdit:=SourceEditorManager.SenderToEditor(Sender);
   if SrcEdit=nil then begin
     {$IFDEF VerboseFindDeclarationFail}
     debugln(['TMainIDE.SrcNoteBookMouseLink SrcEdit=nil']);
     {$ENDIF}
+    exit;
+  end;
+  lProvider:=SourceEditorManager.LanguageProviderFor(SrcEdit);
+  if lProvider<>nil then begin
+    AllowMouseLink:=lProvider.IsMouseLink(SrcEdit,Point(X,Y));
     exit;
   end;
   if not BeginCodeTool(SrcEdit,ActiveUnitInfo,[]) then begin
@@ -14708,6 +14780,12 @@ begin
   DoSourceEditorCommand(ecInsertCVSSource);
 end;
 
+procedure TMainIDE.mnuSourceFormatSourceClicked(Sender: TObject);
+begin
+  DoFormatSource;
+end;
+
+
 procedure TMainIDE.mnuSourceCompleteCodeInteractiveClicked(Sender: TObject);
 begin
   DoCompleteCodeAtCursor(True);
@@ -14848,6 +14926,13 @@ initialization
   {$IFDEF IDE_MEM_CHECK}CheckHeapWrtMemCnt('main.pp: initialization');{$ENDIF}
   DebugLogger.ParamForEnabledLogGroups := '--debug-enable=';
   EnvironmentOpts.GroupEnvironmentI18NCaption := @dlgGroupEnvironment;
+
+  UserSetDialogChoices.RegisterDialog(
+    DLG_PRESET_BEFORE_BUILD_IDE,
+    @optEdCompleteSaveAllModifiedFilesBefor,
+    [mrYesToAll, @optEdCompleteAlwaysSave, mrNoToAll, @optEdCompleteNeverSave]
+  );
+
 
 end.
 

@@ -68,6 +68,7 @@ type
     ANewConnection: TAction;
     ASaveAs: TAction;
     AGenerateSQL: TAction;
+    ADDLScript: TAction;
     ADeleteObject: TAction;
     ANewField: TAction;
     ANewTable: TAction;
@@ -110,12 +111,14 @@ type
     MIConnection: TMenuItem;
     MISaveAs: TMenuItem;
     MIGenerateSQL: TMenuItem;
+    MIDDLScript: TMenuItem;
     MIDDSep3: TMenuItem;
     MIDeleteTable: TMenuItem;
     MIDDSep2: TMenuItem;
     MINewField: TMenuItem;
     MIDDSep: TMenuItem;
     MINewTable: TMenuItem;
+    MINewObject: TMenuItem;
     MICloseAll: TMenuItem;
     MIClose: TMenuItem;
     MICloseSep: TMenuItem;
@@ -161,6 +164,7 @@ type
     TBDeleteTable: TToolButton;
     ToolButton3: TToolButton;
     TBGenerateSQL: TToolButton;
+    TBDDLScript: TToolButton;
     TSRecent: TTabSheet;
     TBMain: TToolBar;
     TBSave: TToolButton;
@@ -180,6 +184,8 @@ type
     procedure ADeleteObjectExecute(Sender: TObject);
     procedure ADeleteObjectUpdate(Sender: TObject);
     procedure ADeleteRecentDataDictExecute(Sender: TObject);
+    procedure ADDLScriptExecute(Sender: TObject);
+    procedure ADDLScriptUpdate(Sender: TObject);
     procedure AExitExecute(Sender: TObject);
     procedure AGenerateSQLExecute(Sender: TObject);
     procedure AllowSQL(Sender: TObject);
@@ -267,6 +273,8 @@ type
     procedure DoImport(Const EngineName : String);
     procedure DoImport(Const EngineName,ConnectionString : String);
     Procedure DoDDEProgress(Sender : TObject; Const Msg : String);
+    function HaveConnectionEditors: Boolean;
+    procedure DoOpenScriptInQuery(Sender: TObject; const aScript: String);
   public
     procedure OpenDataDict(DDF : TRecentDataDict);
     procedure OpenFile(AFileName : String);
@@ -279,9 +287,13 @@ type
     Function NewDataEditor : TDataDictEditor;
     function NewConnectionEditor(AName : String): TConnectionEditor;
     procedure DeleteCurrentObject;
+    procedure CreateNewObjectMenu;
+    procedure DoNewObjectMenuClick(Sender: TObject);
     procedure DoNewGlobalObject(AObjectType: TEditObjectType);
     procedure DoNewTableObject(AObjectType: TEditObjectType);
     procedure ShowGenerateSQL;
+    // Show the DDL script of the current dictionary or connection
+    procedure ShowDDLScript;
     Property CurrentEditor : TDataDictEditor Read GetCurrentEditor;
     Property CurrentConnection : TConnectionEditor Read GetCurrentConnection;
     Property SelectedRecentConnection : TRecentConnection Read GetSelectedRecentConnection;
@@ -298,7 +310,7 @@ implementation
 
 uses
   frmselectconnectiontype, reglddfeatures,
-  frmimportdd,frmgeneratesql,fpddsqldb,frmSQLConnect,fraquery;
+  frmimportdd,frmgeneratesql,fpddsqldb,frmSQLConnect,fraquery,frmDDLScript,LazDDSQL;
 
 { ---------------------------------------------------------------------
   TMainform events
@@ -343,6 +355,8 @@ begin
   MIDDSep.Caption:= sld_Separator;
   MIDDSep2.Caption:= sld_Separator;
   MIDDSep3.Caption:= sld_Separator;
+  MINewObject.Caption:= sld_Menunewobject;
+  CreateNewObjectMenu;
   MINewConnection.Caption:= sld_Actionnewconnection;
   PMINewConnection.Caption:= sld_Actionnewconnection;
   //
@@ -379,6 +393,9 @@ begin
   ADeleteObject.Hint:= sld_ActiondeleteobjectH;
   AGenerateSQL.Caption:= sld_Actiongeneratesql;
   AGenerateSQL.Hint:= sld_ActiongeneratesqlH;
+  ADDLScript.Caption:= sld_ActionDDLScript;
+  ADDLScript.Hint:= sld_ActionDDLScriptH;
+  ADDLScript.Visible:= DDLScriptAvailable;
   ANewIndex.Caption:= sld_Actionnewindex;
   ANewIndex.Hint:= sld_ActionnewindexH;
   ACreateCode.Caption:= sld_Actioncreatecode;
@@ -940,13 +957,30 @@ begin
   ShowGenerateSQL;
 end;
 
+
+procedure TMainForm.ADDLScriptExecute(Sender: TObject);
+
+begin
+  ShowDDLScript;
+end;
+
+
+procedure TMainForm.ADDLScriptUpdate(Sender: TObject);
+
+begin
+  (Sender as TAction).Enabled:=Assigned(CurrentEditor)
+                              or (Assigned(CurrentConnection) and Assigned(CurrentConnection.Frame.Engine)
+                                  and CurrentConnection.Frame.Engine.Connected);
+end;
+
 procedure TMainForm.AllowSQL(Sender: TObject);
 
 Var
   B : Boolean;
 
 begin
-  B:=Assigned(CurrentEditor) and (CurrentEditor.DataDictionary.Tables.Count>0);
+  B:=Assigned(CurrentEditor) and ((CurrentEditor.DataDictionary.Tables.Count>0)
+                                  or IsDDLObject(CurrentEditor.CurrentObject));
   If not B then
     B:=Assigned(CurrentConnection) and CurrentConnection.Frame.CanCreateSQL;
   (Sender as TAction).Enabled:=B;
@@ -1418,16 +1452,87 @@ procedure TMainForm.ShowGenerateSQL;
 
 Var
   TN : String;
+  lOpen : TOpenScriptEvent;
 
 begin
   if Assigned(CurrentConnection) then
     CurrentConnection.Frame.CreateSQL
+  else if IsDDLObject(CurrentEditor.CurrentObject) then
+    begin
+    lOpen:=Nil;
+    if HaveConnectionEditors then
+      lOpen:=@DoOpenScriptInQuery;
+    TDDLScriptForm.ShowObjectScript(CurrentEditor.CurrentObject,DictionaryDialect(CurrentEditor.DataDictionary),lOpen);
+    end
   else
     begin
+    TN:='';
     If CurrentEditor.CurrentTable<>Nil then
       TN:=CurrentEditor.CurrentTable.TableName;
-    TGenerateSQLForm.GenerateSQLDialog(CurrentEditor.DataDictionary.Tables,TN,True);
+    TGenerateSQLForm.GenerateSQLDialog(CurrentEditor.DataDictionary.Tables,TN,True,DictionaryDialect(CurrentEditor.DataDictionary));
     end
+end;
+
+
+procedure TMainForm.ShowDDLScript;
+
+var
+  lOpen : TOpenScriptEvent;
+
+begin
+  lOpen:=Nil;
+  if HaveConnectionEditors then
+    lOpen:=@DoOpenScriptInQuery;
+  if Assigned(CurrentConnection) then
+    TDDLScriptForm.ShowConnectionScript(CurrentConnection.Frame.Engine,lOpen)
+  else if Assigned(CurrentEditor) then
+    TDDLScriptForm.ShowDictionaryScript(CurrentEditor.DataDictionary,lOpen);
+end;
+
+
+function TMainForm.HaveConnectionEditors: Boolean;
+
+var
+  I : Integer;
+
+begin
+  Result:=False;
+  For I:=0 to PCDD.PageCount-1 do
+    if PCDD.Pages[I] is TConnectionEditor then
+      Exit(True);
+end;
+
+
+procedure TMainForm.DoOpenScriptInQuery(Sender: TObject; const aScript: String);
+
+var
+  lList : TStringList;
+  lEditor : TConnectionEditor;
+  I,lIdx : Integer;
+
+begin
+  lEditor:=CurrentConnection;
+  if lEditor=Nil then
+    begin
+    lList:=TStringList.Create;
+    try
+      For I:=0 to PCDD.PageCount-1 do
+        if PCDD.Pages[I] is TConnectionEditor then
+          lList.AddObject(PCDD.Pages[I].Caption,PCDD.Pages[I]);
+      if lList.Count=1 then
+        lIdx:=0
+      else
+        lIdx:=InputCombo(sld_OpenScriptIn,sld_ConnectionPrompt,lList);
+      if lIdx>=0 then
+        lEditor:=TConnectionEditor(lList.Objects[lIdx]);
+    finally
+      lList.Free;
+    end;
+    end;
+  if lEditor=Nil then
+    Exit;
+  PCDD.ActivePage:=lEditor;
+  lEditor.Frame.ShowQuery(aScript);
 end;
 
 procedure TMainForm.DeleteCurrentObject;
@@ -1465,6 +1570,8 @@ begin
       ACaption:=SNewDomain;
       ALabel:=SNewDomainName
       end
+  else
+    Exit;
   end;
   If InputQuery(ACaption,ALabel,AObjectName) then
     If (AObjectName<>'') then
@@ -1498,6 +1605,8 @@ begin
       ACaption:=SNewForeignKey;
       ALabel:=SNewForeignKeyName
       end
+  else
+    Exit;
   end;
   If InputQuery(Format(ACaption,[TD.TableName]),ALabel,AObjectName) then
     If (AObjectName<>'') then
@@ -1522,8 +1631,7 @@ Var
   DDE : TFPDDengine;
   CDE : TDatadictEditor;
   CS,CN  : String;
-  L : TStringList;
-  B : Boolean;
+  lSelection : TDDImportSelection;
 
 begin
   DDE:=CreateDictionaryEngine(EngineName,self);
@@ -1540,10 +1648,9 @@ begin
       exit;
     DDE.Connect(CS);
     try
-      L:=TStringlist.Create;
+      lSelection:=TDDImportSelection.Create;
       try
-        L.Sorted:=True;
-        if GetTableList(DDE,L,B) then
+        if GetImportSelection(DDE,lSelection) then
           begin
           CDE:=CurrentEditor;
           If (CDE=Nil) or UseNewDataDict then
@@ -1552,7 +1659,7 @@ begin
             StartStatus;
             try
               DDE.OnProgress:=@DoDDEProgress;
-              If DDE.ImportTables(CDE.DataDictionary.Tables,L,B)>0 then
+              If lSelection.Execute(DDE,CDE.DataDictionary) then
                 CDE.Modified:=True;
             finally
               StopStatus;
@@ -1562,7 +1669,7 @@ begin
           end;
           end;
       finally
-        L.Free;
+        lSelection.Free;
       end;
     finally
       DDE.Disconnect;
@@ -1605,10 +1712,45 @@ begin
 end;
 
 procedure TMainForm.MIDataDictClick(Sender: TObject);
+var
+  I : Integer;
+
 begin
   MIDataDict.Items[0].Clear;
   ShowImportRecentconnections;
   ShowDDImports;
+  For I:=0 to MINewObject.Count-1 do
+    With MINewObject.Items[I] do
+      Enabled:=Assigned(CurrentEditor) and CurrentEditor.CanCreateObject(TEditObjectType(Tag));
+end;
+
+
+procedure TMainForm.CreateNewObjectMenu;
+
+var
+  lType : TEditObjectType;
+  lItem : TMenuItem;
+
+begin
+  MINewObject.Clear;
+  For lType in TEditObjectType do
+    if lType in SingleObjectTypes then
+      begin
+      lItem:=TMenuItem.Create(Self);
+      lItem.Tag:=Ord(lType);
+      lItem.Caption:=NewObjectTypeName(lType);
+      lItem.ImageIndex:=EditObjectTypeImage(lType);
+      lItem.OnClick:=@DoNewObjectMenuClick;
+      MINewObject.Add(lItem);
+      end;
+end;
+
+
+procedure TMainForm.DoNewObjectMenuClick(Sender: TObject);
+
+begin
+  if Assigned(CurrentEditor) then
+    CurrentEditor.QueryNewObject(TEditObjectType((Sender as TMenuItem).Tag));
 end;
 
 procedure TMainForm.DoCloseTabClick(Sender: TObject);

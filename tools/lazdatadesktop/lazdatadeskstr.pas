@@ -46,6 +46,7 @@ resourcestring
   SColReadOnly        = 'Read-Only';
   SQuery              = 'Run query';
   SSelectedObject     = 'Selected object';
+  SCreateStatement    = 'CREATE statement';
 
   // Dict Editor
   SNodeDataDictionary = 'Data dictionary';
@@ -64,6 +65,46 @@ resourcestring
   SNewSequenceDE = 'New sequence';
   SNewForeignKeyDE = 'New foreign key';
   SNewDomainDE = 'New domain';
+  SNodeCheckConstraints  = 'Check constraints';
+  SNodeUniqueConstraints = 'Unique constraints';
+  SNodeTriggers          = 'Triggers';
+  SNodeSchemas           = 'Schemas';
+  SNodeViews             = 'Views';
+  SNodeColumns           = 'Columns';
+  SNodeProcedures        = 'Procedures';
+  SNodeParams            = 'Parameters';
+  SNodeExceptions        = 'Exceptions';
+  SNodeRoles             = 'Roles';
+  SNodeGrants            = 'Grants';
+  SNodeUserTypes         = 'User types';
+  SCheckConstraint  = 'Check constraint';
+  SUniqueConstraint = 'Unique constraint';
+  SSchema           = 'Schema';
+  SView             = 'View';
+  SColumn           = 'Column';
+  SProcedure        = 'Procedure';
+  SParam            = 'Parameter';
+  STrigger          = 'Trigger';
+  SException        = 'Exception';
+  SRole             = 'Role';
+  SGrant            = 'Grant';
+  SUserType         = 'User type';
+  SNewCheckConstraintDE  = 'New check constraint';
+  SNewUniqueConstraintDE = 'New unique constraint';
+  SNewSchemaDE           = 'New schema';
+  SNewViewDE             = 'New view';
+  SNewColumnDE           = 'New column';
+  SNewProcedureDE        = 'New procedure';
+  SNewParamDE            = 'New parameter';
+  SNewTriggerDE          = 'New trigger';
+  SNewExceptionDE        = 'New exception';
+  SNewRoleDE             = 'New role';
+  SNewGrantDE            = 'New grant';
+  SNewUserTypeDE         = 'New user type';
+  SNameForGrant          = 'Enter the name of the object to grant privileges on';
+  SGrantCaption          = '%s to %s';
+  SSQLSource             = 'SQL';
+  SNewObjectMenu         = 'New object';
   SErrUnknownType = 'Unknown object type: %d';
   SNewObject = 'Create new %s';
   SNameFor = 'Enter a name for the new %s';
@@ -91,6 +132,9 @@ resourcestring
   sld_Generatesql    = 'Generate SQL';
   sld_Ok             = '&OK';
   sld_Cancel         = '&Cancel';
+  sld_SQLDialect     = 'SQL &dialect';
+  sld_Droptable      = 'Drop table';
+  sld_CopyDropSQLToClipboard = 'Copy Drop SQL to clipboard';
   //
   eoLineFeedAfterField = 'Linefeed after each field';
   eoUseOldInWhereParams = 'Use OLD prefix in where parameters';
@@ -105,6 +149,47 @@ resourcestring
   sld_Selectall      = 'Select &all';
   sld_Selectnone     = 'Select &none';
   sld_Updateexistingtables = 'Update existing tables';
+  sld_Updateexistingobjects = 'Update existing objects';
+  sld_Importobjects  = 'Objects to import';
+  sld_Importcomments = 'Comments';
+  sld_Importsystemobjects = 'System objects';
+
+  // DDL script form
+  sld_DDLScript         = 'DDL script';
+  sld_DDLScriptFor      = 'DDL for %s';
+  sld_ScriptKind        = 'Script';
+  sld_ScriptCreate      = 'Create objects';
+  sld_ScriptDrop        = 'Drop objects';
+  sld_ScriptDropCreate  = 'Drop and create objects';
+  sld_ScriptObjects     = 'Objects';
+  sld_QuoteIdentifiers  = 'Quote all identifiers';
+  sld_UseDelimiter      = 'Use DELIMITER instead of SET TERM';
+  sld_Generate          = '&Generate';
+  sld_CopyScript        = '&Copy';
+  sld_SaveScript        = '&Save...';
+  sld_OpenInQuery       = '&Open in query tab';
+  sld_Close             = 'C&lose';
+  sld_ScriptFilter      = 'SQL files|*.sql|All files|*';
+  sld_SaveScriptTitle   = 'Save DDL script';
+  sld_TranslationIssues = 'Translated from %s to %s';
+  sld_OpenScriptIn      = 'Open script in query tab';
+  sld_ConnectionPrompt  = 'Connection';
+  sld_ScriptSchemas     = 'Schemas';
+  sld_ScriptDomains     = 'Domains';
+  sld_ScriptUserTypes   = 'User types';
+  sld_ScriptSequences   = 'Sequences';
+  sld_ScriptExceptions  = 'Exceptions';
+  sld_ScriptTables      = 'Tables';
+  sld_ScriptConstraints = 'Constraints';
+  sld_ScriptIndexes     = 'Indexes';
+  sld_ScriptForeignKeys = 'Foreign keys';
+  sld_ScriptViews       = 'Views';
+  sld_ScriptProcedures  = 'Procedures';
+  sld_ScriptTriggers    = 'Triggers';
+  sld_ScriptComments    = 'Comments';
+  sld_ScriptRoles       = 'Roles';
+  sld_ScriptGrants      = 'Grants';
+  sld_ScriptSequenceValues = 'Sequence values';
 
   // Select a conection type form
   sld_Selectaconnectiontype = 'Select a conection type';
@@ -208,6 +293,7 @@ resourcestring
   sld_Menudictionary         = '&Dictionary';
   sld_Menuconnections        = 'Connections';
   sld_Menudictionaryimport   = '&Import';
+  sld_Menunewobject          = 'New &object';
   sld_View = 'View';
   //
   sld_Actionsave           = '&Save';
@@ -243,6 +329,8 @@ resourcestring
   sld_ActiondeleteobjectH  = 'Delete the currently selected object';
   sld_Actiongeneratesql    = '&Generate SQL';
   sld_ActiongeneratesqlH   = 'Generate SQL statements for the current table';
+  sld_ActionDDLScript      = 'DDL &script';
+  sld_ActionDDLScriptH     = 'Generate a CREATE or DROP script for the whole database';
   sld_Actionnewindex       = 'New index';
   sld_ActionnewindexH      = 'Add new index to current table';
   sld_Actioncreatecode     = 'Create &code';

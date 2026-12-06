@@ -739,6 +739,7 @@ type
     function EatArrowKeys(const {%H-}AKey: Word): Boolean; override;
   public
     procedure InitializeWidget; override;
+    procedure SetFocus; override;
     function getHorizontalScrollbar: PGtkScrollbar; override;
     function getVerticalScrollbar: PGtkScrollbar; override;
     function GetScrolledWindow: PGtkScrolledWindow; override;
@@ -4774,7 +4775,7 @@ begin
       Widget^.size_allocate(@AllocRect);
     end
     else
-    if Widget^.is_toplevel or (wtNotebook in WidgetType) then
+    if Widget^.is_toplevel then
       Widget^.set_allocation(@Alloc);
 
     Widget^.get_size_request(@CurW, @CurH);
@@ -11900,6 +11901,42 @@ begin
     g_signal_connect_data(GetSelection, 'changed', TGCallback(@ListBoxSelectionChanged), Self, nil, G_CONNECT_DEFAULT);
 end;
 
+procedure TGtk3ListBox.SetFocus;
+var
+  ATreeView: PGtkTreeView;
+  ASelection: PGtkTreeSelection;
+  APath: PGtkTreePath;
+  AMode: TGtkSelectionMode;
+begin
+  if IsWidgetOk and Gtk3IsWidget(GetContainerWidget) then
+  begin
+    ATreeView := PGtkTreeView(GetContainerWidget);
+    ASelection := ATreeView^.get_selection;
+    AMode := ASelection^.get_mode;
+    APath := nil;
+    ATreeView^.get_cursor(@APath, nil);
+    if APath <> nil then
+      gtk_tree_path_free(APath)
+    else
+    if (AMode in [GTK_SELECTION_SINGLE, GTK_SELECTION_BROWSE]) and
+      (ASelection^.count_selected_rows = 0) and
+      (gtk_tree_model_iter_n_children(ATreeView^.get_model, nil) > 0) then
+    begin
+      BeginUpdate;
+      try
+        ASelection^.set_mode(GTK_SELECTION_NONE);
+        APath := gtk_tree_path_new_first;
+        ATreeView^.set_cursor(APath, nil, False);
+        gtk_tree_path_free(APath);
+        ASelection^.set_mode(AMode);
+      finally
+        EndUpdate;
+      end;
+    end;
+  end;
+  inherited SetFocus;
+end;
+
 function TGtk3ListBox.getHorizontalScrollbar: PGtkScrollbar;
 begin
   Result := nil;
@@ -16876,6 +16913,12 @@ begin
         end;
         Widget^.size_allocate(@ARect);
       end;
+    if not Gtk3IsGtkWindow(fWidget) and Assigned(AForm.Parent) and
+      not (csDesigning in AForm.ComponentState) and
+      (Widget^.get_allocated_width = AWidth) and
+      (Widget^.get_allocated_height = AHeight) and
+      AForm.ClientRectNeedsInterfaceUpdate then
+      AForm.InvalidateClientRectCache(False);
     if Gtk3IsGtkWindow(fWidget)
         and not (csDesigning in AForm.ComponentState) {and (AForm.Parent = nil) and (AForm.ParentWindow = 0)} then
     begin

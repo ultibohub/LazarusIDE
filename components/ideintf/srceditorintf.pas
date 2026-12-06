@@ -49,6 +49,8 @@ type
   TSourceMarkling = class
   private
     FColumn: integer;
+    FEndColumn: integer;
+    FMsg: string;
     FProducer: TSourceMarklingProducer;
     FId: integer;
     FLine: integer;
@@ -56,10 +58,17 @@ type
   public
     constructor Create(aProducer: TSourceMarklingProducer;
                     TheID, aLine, aColumn: integer; aType: TSourceMarklingType);
+    // Create a markling underlining aColumn..aEndColumn-1 (bytes, 1-based) of aLine
+    constructor Create(aProducer: TSourceMarklingProducer;
+                    TheID, aLine, aColumn, aEndColumn: integer; aType: TSourceMarklingType;
+                    const aMsg: string);
     property Producer: TSourceMarklingProducer read FProducer;
     property Id: integer read FId;
     property Line: integer read FLine;
     property Column: integer read FColumn;
+    // Byte column behind the underlined range; 0 underlines the word at Column
+    property EndColumn: integer read FEndColumn;
+    property Msg: string read FMsg;
     property TheType: TSourceMarklingType read fType;
   end;
 
@@ -182,6 +191,9 @@ type
 
     //
     function  DebugToSourceLine(aLinePos: Integer): Integer; virtual; abstract;
+
+    // Show a hint for the identifier at aLogXY (byte,line, 1-based); an auto-shown hint is dropped when the mouse left the identifier
+    procedure ShowHintAt(const aLogXY: TPoint; const aBaseURL, aHint: string; aAutoShown: boolean); virtual; abstract;
   public
     property BlockBegin: TPoint read GetBlockBegin write SetBlockBegin;
     property BlockEnd: TPoint read GetBlockEnd write SetBlockEnd;
@@ -229,6 +241,101 @@ type
                  {%H-}X, {%H-}Y: integer; {%H-}ItemSelected: boolean; {%H-}Index: integer); virtual;
     function MeasureItem(const {%H-}AKey: string; {%H-}ACanvas: TCanvas;
                          {%H-}ItemSelected: boolean; {%H-}Index: integer): TPoint; virtual;
+  end;
+
+  // in the order of the LSP SymbolKind values 1..26
+  TSourceSymbolKind = (
+    sskUnknown, sskFile, sskModule, sskNamespace, sskPackage, sskClass, sskMethod,
+    sskProperty, sskField, sskConstructor, sskEnum, sskInterface, sskFunction,
+    sskVariable, sskConstant, sskString, sskNumber, sskBoolean, sskArray, sskObject,
+    sskKey, sskNull, sskEnumMember, sskStruct, sskEvent, sskOperator, sskTypeParameter
+    );
+
+  TSourceSymbolList = class;
+
+  { TSourceSymbol }
+
+  // A named element of a source file, with its nested elements
+  TSourceSymbol = class
+  private
+    FChildren: TSourceSymbolList;
+    function GetChildren: TSourceSymbolList;
+  public
+    Name: string;
+    Detail: string;
+    Kind: TSourceSymbolKind;
+    StartPos: TPoint;     // byte,line, 1-based, start of the whole element
+    EndPos: TPoint;       // byte,line, 1-based, behind the element
+    SelectionPos: TPoint; // byte,line, 1-based, position to jump to (usually the name)
+    destructor Destroy; override;
+    // True if the symbol has nested symbols
+    function HasChildren: boolean;
+    // Nested symbols, created on first use
+    property Children: TSourceSymbolList read GetChildren;
+  end;
+
+  { TSourceSymbolList }
+
+  // Owns a list of source symbols
+  TSourceSymbolList = class
+  private
+    FItems: TFPList;
+    function GetItems(aIndex: integer): TSourceSymbol;
+  public
+    constructor Create;
+    destructor Destroy; override;
+    procedure Clear;
+    function Add(const aName: string; aKind: TSourceSymbolKind): TSourceSymbol;
+    function Count: integer;
+    // in source order
+    property Items[aIndex: integer]: TSourceSymbol read GetItems; default;
+  end;
+
+  // Result of a language provider call
+  TSourceEditorProviderResult = (
+    sprNotHandled,
+    sprHandled,
+    sprPending
+    );
+
+  { TSourceEditorLanguageProvider }
+
+  TSourceEditorLanguageProvider = class(TComponent)
+  public
+    // True if this provider handles the file; must be cheap and without side effects
+    function HandlesEditor(aSrcEdit: TSourceEditorInterface): boolean; virtual; abstract;
+    // True if typing aChar at aLogX (byte position of aChar in aLine, 1-based) starts identifier completion
+    function IsCompletionTrigger(aSrcEdit: TSourceEditorInterface; const aLine: string;
+      aLogX: integer; const aChar: TUTF8Char): boolean; virtual;
+    // True if aChar belongs to an identifier for completion prefixes and automatic completion
+    function IsIdentChar(aSrcEdit: TSourceEditorInterface; const aChar: TUTF8Char): boolean; virtual;
+    // Hint for the identifier at aLogXY; sprPending: the provider calls aSrcEdit.ShowHintAt later
+    function GetHint(aSrcEdit: TSourceEditorInterface; const aLogXY: TPoint; aAutoShown: boolean;
+      out aBaseURL, aHint: string): TSourceEditorProviderResult; virtual;
+    // Jump to the declaration of the identifier at aLogXY
+    function FindDeclaration(aSrcEdit: TSourceEditorInterface; const aLogXY: TPoint): TSourceEditorProviderResult; virtual;
+    // Find the references of the identifier at aLogXY, or rename it
+    function FindReferences(aSrcEdit: TSourceEditorInterface; const aLogXY: TPoint;
+      aRename: boolean): TSourceEditorProviderResult; virtual;
+    // True if the identifier at aLogXY is shown as a link when the mouse link modifier (Ctrl) is held
+    function IsMouseLink(aSrcEdit: TSourceEditorInterface; const aLogXY: TPoint): boolean; virtual;
+    // True if typing aChar shows the code context (parameter hints)
+    function IsCodeContextTrigger(aSrcEdit: TSourceEditorInterface; const aChar: TUTF8Char): boolean; virtual;
+    // Show the code context at the caret; the provider calls SourceEditorManagerIntf.ShowCodeContextText
+    function ShowCodeContext(aSrcEdit: TSourceEditorInterface; aManual: boolean): TSourceEditorProviderResult; virtual;
+    // Fill aSymbols with the symbols of the file; sprPending: the provider calls SourceEditorManagerIntf.InvalidateSymbols later
+    function GetSymbols(aSrcEdit: TSourceEditorInterface; aSymbols: TSourceSymbolList): TSourceEditorProviderResult; virtual;
+  end;
+
+  { TSourceEditorFormatter }
+
+  // Formats source files of the types it handles, for the Format Source command
+  TSourceEditorFormatter = class(TComponent)
+  public
+    // True if this formatter handles the file of aSrcEdit; must be cheap and without side effects
+    function HandlesEditor(aSrcEdit: TSourceEditorInterface): boolean; virtual; abstract;
+    // Format the source of aSrcEdit, or only its selection
+    procedure FormatSource(aSrcEdit: TSourceEditorInterface; aSelectionOnly: boolean); virtual; abstract;
   end;
 
   TSourceEditorStatusPanelInterface = class;
@@ -371,6 +478,10 @@ type
   { TSourceEditorManagerInterface }
 
   TSourceEditorManagerInterface = class(TComponent)
+  private
+    FLanguageProviders: TFPList;
+    FFormatters: TFPList;
+    function GetLanguageProviders(aIndex: integer): TSourceEditorLanguageProvider;
   protected
     function GetActiveSourceWindow: TSourceEditorWindowInterface; virtual; abstract;
     procedure SetActiveSourceWindow(const AValue: TSourceEditorWindowInterface);
@@ -453,6 +564,22 @@ type
     procedure InvalidateMarklingsOfAllFiles(aProducer: TSourceMarklingProducer); virtual; abstract;
     procedure InvalidateMarklings(aProducer: TSourceMarklingProducer; aFilename: string); virtual; abstract;
     property ShowTabs: Boolean read GetShowTabs write SetShowTabs;
+  public
+    destructor Destroy; override;
+    procedure RegisterLanguageProvider(aProvider: TSourceEditorLanguageProvider);
+    procedure UnregisterLanguageProvider(aProvider: TSourceEditorLanguageProvider);
+    function LanguageProviderCount: integer;
+    function LanguageProviderFor(aSrcEdit: TSourceEditorInterface): TSourceEditorLanguageProvider;
+    // Show aSignatures as code context at the caret of aSrcEdit, aActive is highlighted from aHighlightStart (1-based) for aHighlightLen bytes
+    procedure ShowCodeContextText(aSrcEdit: TSourceEditorInterface; aSignatures: TStrings;
+      aActive, aHighlightStart, aHighlightLen: integer); virtual; abstract;
+    // The symbols of the file of aSrcEdit changed; the Code Explorer asks the provider again
+    procedure InvalidateSymbols(aSrcEdit: TSourceEditorInterface); virtual; abstract;
+    property LanguageProviders[aIndex: integer]: TSourceEditorLanguageProvider read GetLanguageProviders;
+  public
+    procedure RegisterFormatter(aFormatter: TSourceEditorFormatter);
+    procedure UnregisterFormatter(aFormatter: TSourceEditorFormatter);
+    function FormatterFor(aSrcEdit: TSourceEditorInterface): TSourceEditorFormatter;
   end;
 
 
@@ -979,6 +1106,228 @@ begin
   Result:=Point(0,0);
 end;
 
+{ TSourceSymbol }
+
+function TSourceSymbol.GetChildren: TSourceSymbolList;
+begin
+  if FChildren=nil then
+    FChildren:=TSourceSymbolList.Create;
+  Result:=FChildren;
+end;
+
+
+destructor TSourceSymbol.Destroy;
+begin
+  FChildren.Free;
+  inherited Destroy;
+end;
+
+
+function TSourceSymbol.HasChildren: boolean;
+begin
+  Result:=Assigned(FChildren) and (FChildren.Count>0);
+end;
+
+
+{ TSourceSymbolList }
+
+constructor TSourceSymbolList.Create;
+begin
+  FItems:=TFPList.Create;
+end;
+
+
+destructor TSourceSymbolList.Destroy;
+begin
+  Clear;
+  FItems.Free;
+  inherited Destroy;
+end;
+
+
+function TSourceSymbolList.GetItems(aIndex: integer): TSourceSymbol;
+begin
+  Result:=TSourceSymbol(FItems[aIndex]);
+end;
+
+
+procedure TSourceSymbolList.Clear;
+var
+  i: integer;
+begin
+  for i:=0 to FItems.Count-1 do
+    TSourceSymbol(FItems[i]).Free;
+  FItems.Clear;
+end;
+
+
+function TSourceSymbolList.Add(const aName: string; aKind: TSourceSymbolKind): TSourceSymbol;
+begin
+  Result:=TSourceSymbol.Create;
+  Result.Name:=aName;
+  Result.Kind:=aKind;
+  FItems.Add(Result);
+end;
+
+
+function TSourceSymbolList.Count: integer;
+begin
+  Result:=FItems.Count;
+end;
+
+
+{ TSourceEditorLanguageProvider }
+
+function TSourceEditorLanguageProvider.IsCompletionTrigger(aSrcEdit: TSourceEditorInterface;
+  const aLine: string; aLogX: integer; const aChar: TUTF8Char): boolean;
+begin
+  Result:=aChar='.';
+end;
+
+
+function TSourceEditorLanguageProvider.IsIdentChar(aSrcEdit: TSourceEditorInterface;
+  const aChar: TUTF8Char): boolean;
+begin
+  Result:=(aChar<>'') and ((aChar[1] in ['a'..'z','A'..'Z','0'..'9','_']) or (aChar[1]>=#128));
+end;
+
+
+function TSourceEditorLanguageProvider.GetHint(aSrcEdit: TSourceEditorInterface;
+  const aLogXY: TPoint; aAutoShown: boolean; out aBaseURL, aHint: string): TSourceEditorProviderResult;
+begin
+  aBaseURL:='';
+  aHint:='';
+  Result:=sprNotHandled;
+end;
+
+
+function TSourceEditorLanguageProvider.FindDeclaration(aSrcEdit: TSourceEditorInterface;
+  const aLogXY: TPoint): TSourceEditorProviderResult;
+begin
+  Result:=sprNotHandled;
+end;
+
+
+function TSourceEditorLanguageProvider.FindReferences(aSrcEdit: TSourceEditorInterface;
+  const aLogXY: TPoint; aRename: boolean): TSourceEditorProviderResult;
+begin
+  Result:=sprNotHandled;
+end;
+
+
+function TSourceEditorLanguageProvider.IsMouseLink(aSrcEdit: TSourceEditorInterface;
+  const aLogXY: TPoint): boolean;
+begin
+  Result:=false;
+end;
+
+
+function TSourceEditorLanguageProvider.IsCodeContextTrigger(aSrcEdit: TSourceEditorInterface;
+  const aChar: TUTF8Char): boolean;
+begin
+  Result:=(aChar='(') or (aChar=',');
+end;
+
+
+function TSourceEditorLanguageProvider.ShowCodeContext(aSrcEdit: TSourceEditorInterface;
+  aManual: boolean): TSourceEditorProviderResult;
+begin
+  Result:=sprNotHandled;
+end;
+
+
+function TSourceEditorLanguageProvider.GetSymbols(aSrcEdit: TSourceEditorInterface;
+  aSymbols: TSourceSymbolList): TSourceEditorProviderResult;
+begin
+  Result:=sprNotHandled;
+end;
+
+
+{ TSourceEditorManagerInterface }
+
+function TSourceEditorManagerInterface.GetLanguageProviders(aIndex: integer): TSourceEditorLanguageProvider;
+begin
+  Result:=TSourceEditorLanguageProvider(FLanguageProviders[aIndex]);
+end;
+
+
+destructor TSourceEditorManagerInterface.Destroy;
+begin
+  FLanguageProviders.Free;
+  FLanguageProviders:=nil;
+  FFormatters.Free;
+  FFormatters:=nil;
+  inherited Destroy;
+end;
+
+
+procedure TSourceEditorManagerInterface.RegisterLanguageProvider(aProvider: TSourceEditorLanguageProvider);
+begin
+  if FLanguageProviders=nil then
+    FLanguageProviders:=TFPList.Create;
+  if FLanguageProviders.IndexOf(aProvider)<0 then
+    FLanguageProviders.Add(aProvider);
+end;
+
+
+procedure TSourceEditorManagerInterface.UnregisterLanguageProvider(aProvider: TSourceEditorLanguageProvider);
+begin
+  if Assigned(FLanguageProviders) then
+    FLanguageProviders.Remove(aProvider);
+end;
+
+
+function TSourceEditorManagerInterface.LanguageProviderCount: integer;
+begin
+  if FLanguageProviders=nil then
+    Result:=0
+  else
+    Result:=FLanguageProviders.Count;
+end;
+
+
+function TSourceEditorManagerInterface.LanguageProviderFor(aSrcEdit: TSourceEditorInterface): TSourceEditorLanguageProvider;
+var
+  i: integer;
+begin
+  Result:=nil;
+  if aSrcEdit=nil then
+    exit;
+  for i:=0 to LanguageProviderCount-1 do
+    if LanguageProviders[i].HandlesEditor(aSrcEdit) then
+      exit(LanguageProviders[i]);
+end;
+
+
+procedure TSourceEditorManagerInterface.RegisterFormatter(aFormatter: TSourceEditorFormatter);
+begin
+  if FFormatters=nil then
+    FFormatters:=TFPList.Create;
+  if FFormatters.IndexOf(aFormatter)<0 then
+    FFormatters.Add(aFormatter);
+end;
+
+
+procedure TSourceEditorManagerInterface.UnregisterFormatter(aFormatter: TSourceEditorFormatter);
+begin
+  if Assigned(FFormatters) then
+    FFormatters.Remove(aFormatter);
+end;
+
+
+function TSourceEditorManagerInterface.FormatterFor(aSrcEdit: TSourceEditorInterface): TSourceEditorFormatter;
+var
+  i: integer;
+begin
+  Result:=nil;
+  if (aSrcEdit=nil) or (FFormatters=nil) then
+    exit;
+  for i:=0 to FFormatters.Count-1 do
+    if TSourceEditorFormatter(FFormatters[i]).HandlesEditor(aSrcEdit) then
+      exit(TSourceEditorFormatter(FFormatters[i]));
+end;
+
+
 { TSourceEditorStatusPanelInterface }
 
 procedure TSourceEditorStatusPanelInterface.SetOnDrawPanel(
@@ -1006,6 +1355,15 @@ begin
   FColumn:=aColumn;
   FId:=TheID;
   fType:=aType;
+end;
+
+
+constructor TSourceMarkling.Create(aProducer: TSourceMarklingProducer; TheID,
+  aLine, aColumn, aEndColumn: integer; aType: TSourceMarklingType; const aMsg: string);
+begin
+  Create(aProducer,TheID,aLine,aColumn,aType);
+  FEndColumn:=aEndColumn;
+  FMsg:=aMsg;
 end;
 
 { TSourceMarklingProducer }

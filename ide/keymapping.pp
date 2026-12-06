@@ -766,6 +766,7 @@ begin
     ecWordCompletion          : Result:= srkmecWordCompletion;
     ecCompleteCode            : Result:= lisMenuCompleteCode;
     ecCompleteCodeInteractive : Result:= lisMenuCompleteCodeInteractive;
+    ecFormatSource            : Result:= lisMenuFormatSource;
     ecIdentCompletion         : Result:= dlgedidcomlet;
     ecShowCodeContext         : Result:= srkmecShowCodeContext;
     ecExtractProc             : Result:= srkmecExtractProc;
@@ -1349,6 +1350,7 @@ begin
   ecWordCompletion:      SetSingle(VK_W,[XCtrl]);
   ecCompleteCode:        SetSingle(VK_C,[XCtrl,ssShift]);
   ecCompleteCodeInteractive: SetSingle(VK_X,[XCtrl,ssShift]);
+  ecFormatSource:        SetSingle(VK_D,[XCtrl]);
   ecIdentCompletion:     SetSingle(VK_SPACE,[XCtrl]);
   ecShowCodeContext:     SetSingle(VK_SPACE,[XCtrl,ssShift]);
   ecExtractProc:         SetSingle(VK_UNKNOWN,[]);
@@ -1822,6 +1824,7 @@ begin
   ecWordCompletion:      SetSingle(VK_W,[ssShift,ssCtrl]);
   ecCompleteCode:        SetSingle(VK_C,[ssShift,ssCtrl]);
   ecCompleteCodeInteractive: SetSingle(VK_X,[ssCtrl,ssShift]);
+  ecFormatSource:        SetSingle(VK_UNKNOWN,[]);
   ecIdentCompletion:     SetSingle(VK_UNKNOWN,[]);
   ecShowCodeContext:     SetSingle(VK_SPACE,[ssShift,ssCtrl]);
   ecExtractProc:         SetSingle(VK_UNKNOWN,[]);
@@ -2473,6 +2476,7 @@ begin
   ecWordCompletion:      SetSingle(VK_SPACE,[ssCtrl,ssAlt]);
   ecCompleteCode:        SetSingle(VK_C,[ssCtrl,ssShift]);
   ecCompleteCodeInteractive: SetSingle(VK_X,[ssCtrl,ssShift]);
+  ecFormatSource:        SetSingle(VK_D,[ssCtrl]);
   ecIdentCompletion:     SetSingle(VK_SPACE,[ssCtrl]);
   ecShowCodeContext:     SetSingle(VK_SPACE,[ssCtrl,ssShift]);
   ecExtractProc:         SetSingle(VK_UNKNOWN,[]);
@@ -3121,6 +3125,7 @@ begin
   AddDefault(C, 'Word completion', srkmecWordCompletion, ecWordCompletion);
   AddDefault(C, 'Complete code', lisMenuCompleteCode, ecCompleteCode);
   AddDefault(C, 'Complete code (with dialog)', lisMenuCompleteCodeInteractive, ecCompleteCodeInteractive);
+  AddDefault(C, 'Format source', lisMenuFormatSource, ecFormatSource);
   AddDefault(C, 'Identifier completion', dlgEdIdComlet, ecIdentCompletion);
   AddDefault(C, 'Rename identifier', srkmecRenameIdentifier, ecRenameIdentifier);
   AddDefault(C, 'Find identifier references', srkmecFindIdentifierRefs, ecFindIdentifierRefs);

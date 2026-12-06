@@ -46,6 +46,18 @@ msgstr "Префікс OLD в параметрах where"
 msgid "Abort the script"
 msgstr "Перервати сценарій"
 
+#: lazdatadeskstr.sautocommitddl
+msgid "Auto commit DDL statements"
+msgstr ""
+
+#: lazdatadeskstr.sautocommitddlhint
+msgid "Commit the transaction after each successful DDL statement"
+msgstr ""
+
+#: lazdatadeskstr.scheckconstraint
+msgid "Check constraint"
+msgstr ""
+
 #: lazdatadeskstr.sclose
 msgid "Close result"
 msgstr "Закрити результат"
@@ -81,6 +93,10 @@ msgstr "Розмір"
 msgid "Type"
 msgstr "Тип"
 
+#: lazdatadeskstr.scolumn
+msgid "Column"
+msgstr ""
+
 #: lazdatadeskstr.scommit
 msgid "Commit"
 msgstr "Надіслати"
@@ -113,6 +129,14 @@ msgstr "Створити код"
 #: lazdatadeskstr.screateconnection
 msgid "Would you like to create a new connection for this database ?"
 msgstr "Хочете створити нове з'єднання для цієї бази даних ?"
+
+#: lazdatadeskstr.screatestatement
+msgid "CREATE statement"
+msgstr ""
+
+#: lazdatadeskstr.sddlcommitted
+msgid "DDL statement committed."
+msgstr ""
 
 #: lazdatadeskstr.sddmodified
 #, object-pascal-format
@@ -191,6 +215,10 @@ msgstr "Невідома директива: %s (args: %s)"
 msgid "Unknown object type: %d"
 msgstr "Невідомий тип об'єкту: %d"
 
+#: lazdatadeskstr.sexception
+msgid "Exception"
+msgstr ""
+
 #: lazdatadeskstr.sexecute
 msgid "Execute SQL"
 msgstr "Виконати SQL"
@@ -221,6 +249,15 @@ msgstr "Поле"
 #: lazdatadeskstr.sforeignkey
 msgid "Foreign key"
 msgstr "Зовнішній ключ"
+
+#: lazdatadeskstr.sgrant
+msgid "Grant"
+msgstr ""
+
+#: lazdatadeskstr.sgrantcaption
+#, object-pascal-format
+msgid "%s to %s"
+msgstr ""
 
 #: lazdatadeskstr.shintclose
 msgid "Close query result data panel"
@@ -305,6 +342,7 @@ msgid "Close current Data Dictionary"
 msgstr "Закрити поточний Словник Даних"
 
 #: lazdatadeskstr.sld_actioncopy
+msgctxt "lazdatadeskstr.sld_actioncopy"
 msgid "&Copy"
 msgstr "&Копіювати"
 
@@ -331,6 +369,14 @@ msgstr "Ви&різати"
 #: lazdatadeskstr.sld_actioncuth
 msgid "Cut"
 msgstr "Вирізати"
+
+#: lazdatadeskstr.sld_actionddlscript
+msgid "DDL &script"
+msgstr ""
+
+#: lazdatadeskstr.sld_actionddlscripth
+msgid "Generate a CREATE or DROP script for the whole database"
+msgstr ""
 
 #: lazdatadeskstr.sld_actiondeleteconnection
 msgid "&Delete connection"
@@ -458,6 +504,10 @@ msgstr "&Скасувати"
 msgid "Charset"
 msgstr "Кодування"
 
+#: lazdatadeskstr.sld_close
+msgid "C&lose"
+msgstr ""
+
 #: lazdatadeskstr.sld_connectionlv1
 msgctxt "lazdatadeskstr.sld_connectionlv1"
 msgid "Name"
@@ -476,6 +526,10 @@ msgctxt "lazdatadeskstr.sld_connectionlv4"
 msgid "Description"
 msgstr "Опис"
 
+#: lazdatadeskstr.sld_connectionprompt
+msgid "Connection"
+msgstr ""
+
 #: lazdatadeskstr.sld_connections
 msgctxt "lazdatadeskstr.sld_connections"
 msgid "Connections"
@@ -490,6 +544,16 @@ msgstr "З’єднання/Словники"
 msgid "Connect to a database of type %s"
 msgstr "З'єднатися з базою даних типу %s"
 
+#: lazdatadeskstr.sld_copydropsqltoclipboard
+msgid "Copy Drop SQL to clipboard"
+msgstr ""
+
+#: lazdatadeskstr.sld_copyscript
+#, fuzzy
+msgctxt "lazdatadeskstr.sld_copyscript"
+msgid "&Copy"
+msgstr "&Копіювати"
+
 #: lazdatadeskstr.sld_createfulltablecreationsql
 msgid "Create full table creation SQL"
 msgstr "Повний код створення таблиці на SQL"
@@ -503,6 +567,15 @@ msgctxt "lazdatadeskstr.sld_database"
 msgid "Database"
 msgstr "База даних"
 
+#: lazdatadeskstr.sld_ddlscript
+msgid "DDL script"
+msgstr ""
+
+#: lazdatadeskstr.sld_ddlscriptfor
+#, object-pascal-format
+msgid "DDL for %s"
+msgstr ""
+
 #: lazdatadeskstr.sld_delete
 msgctxt "lazdatadeskstr.sld_delete"
 msgid "&Delete"
@@ -512,6 +585,10 @@ msgstr "Ви&далити"
 msgid "Dictionaries"
 msgstr "Словники"
 
+#: lazdatadeskstr.sld_droptable
+msgid "Drop table"
+msgstr ""
+
 #: lazdatadeskstr.sld_firststart
 msgid "First start of database desktop"
 msgstr "Перший запуск стільниці бази даних"
@@ -519,6 +596,10 @@ msgstr "Перший запуск стільниці бази даних"
 #: lazdatadeskstr.sld_fromconnection
 msgid "From connection"
 msgstr "З з'єднання"
+
+#: lazdatadeskstr.sld_generate
+msgid "&Generate"
+msgstr ""
 
 #: lazdatadeskstr.sld_generatesql
 msgid "Generate SQL"
@@ -531,6 +612,19 @@ msgstr "Генерувати інструкції SQL"
 #: lazdatadeskstr.sld_host
 msgid "Host"
 msgstr "Хост"
+
+#: lazdatadeskstr.sld_importcomments
+msgctxt "lazdatadeskstr.sld_importcomments"
+msgid "Comments"
+msgstr ""
+
+#: lazdatadeskstr.sld_importobjects
+msgid "Objects to import"
+msgstr ""
+
+#: lazdatadeskstr.sld_importsystemobjects
+msgid "System objects"
+msgstr ""
 
 #: lazdatadeskstr.sld_importupdatedatadictionary
 msgid "Import/Update data dictionary"
@@ -581,6 +675,10 @@ msgstr "&Редагувати"
 msgid "&File"
 msgstr "&Файл"
 
+#: lazdatadeskstr.sld_menunewobject
+msgid "New &object"
+msgstr ""
+
 #: lazdatadeskstr.sld_ok
 msgid "&OK"
 msgstr "&OK"
@@ -594,6 +692,14 @@ msgstr "Файли словників даних(fdd)|*.fdd|Файли Ini|*.ini
 msgid "Open data dictionary"
 msgstr "Відкрити словник даних"
 
+#: lazdatadeskstr.sld_openinquery
+msgid "&Open in query tab"
+msgstr ""
+
+#: lazdatadeskstr.sld_openscriptin
+msgid "Open script in query tab"
+msgstr ""
+
 #: lazdatadeskstr.sld_options
 msgctxt "lazdatadeskstr.sld_options"
 msgid "Options"
@@ -602,6 +708,10 @@ msgstr "Параметри"
 #: lazdatadeskstr.sld_password
 msgid "Password"
 msgstr "Пароль"
+
+#: lazdatadeskstr.sld_quoteidentifiers
+msgid "Quote all identifiers"
+msgstr ""
 
 #: lazdatadeskstr.sld_recentlv1
 msgctxt "lazdatadeskstr.sld_recentlv1"
@@ -624,6 +734,121 @@ msgstr "Файли словників даних(fdd)|*.fdd|Файли Ini|*.ini
 #: lazdatadeskstr.sld_savefileastitle
 msgid "Save file as"
 msgstr "Зберегти файл як"
+
+#: lazdatadeskstr.sld_savescript
+msgid "&Save..."
+msgstr ""
+
+#: lazdatadeskstr.sld_savescripttitle
+msgid "Save DDL script"
+msgstr ""
+
+#: lazdatadeskstr.sld_scriptcomments
+msgctxt "lazdatadeskstr.sld_scriptcomments"
+msgid "Comments"
+msgstr ""
+
+#: lazdatadeskstr.sld_scriptconstraints
+msgid "Constraints"
+msgstr ""
+
+#: lazdatadeskstr.sld_scriptcreate
+msgid "Create objects"
+msgstr ""
+
+#: lazdatadeskstr.sld_scriptdomains
+#, fuzzy
+msgctxt "lazdatadeskstr.sld_scriptdomains"
+msgid "Domains"
+msgstr "Домени"
+
+#: lazdatadeskstr.sld_scriptdrop
+msgid "Drop objects"
+msgstr ""
+
+#: lazdatadeskstr.sld_scriptdropcreate
+msgid "Drop and create objects"
+msgstr ""
+
+#: lazdatadeskstr.sld_scriptexceptions
+msgctxt "lazdatadeskstr.sld_scriptexceptions"
+msgid "Exceptions"
+msgstr ""
+
+#: lazdatadeskstr.sld_scriptfilter
+msgid "SQL files|*.sql|All files|*"
+msgstr ""
+
+#: lazdatadeskstr.sld_scriptforeignkeys
+#, fuzzy
+msgctxt "lazdatadeskstr.sld_scriptforeignkeys"
+msgid "Foreign keys"
+msgstr "Зовнішні ключі"
+
+#: lazdatadeskstr.sld_scriptgrants
+msgctxt "lazdatadeskstr.sld_scriptgrants"
+msgid "Grants"
+msgstr ""
+
+#: lazdatadeskstr.sld_scriptindexes
+#, fuzzy
+msgctxt "lazdatadeskstr.sld_scriptindexes"
+msgid "Indexes"
+msgstr "Індекси"
+
+#: lazdatadeskstr.sld_scriptkind
+msgid "Script"
+msgstr ""
+
+#: lazdatadeskstr.sld_scriptobjects
+msgid "Objects"
+msgstr ""
+
+#: lazdatadeskstr.sld_scriptprocedures
+msgctxt "lazdatadeskstr.sld_scriptprocedures"
+msgid "Procedures"
+msgstr ""
+
+#: lazdatadeskstr.sld_scriptroles
+msgctxt "lazdatadeskstr.sld_scriptroles"
+msgid "Roles"
+msgstr ""
+
+#: lazdatadeskstr.sld_scriptschemas
+msgctxt "lazdatadeskstr.sld_scriptschemas"
+msgid "Schemas"
+msgstr ""
+
+#: lazdatadeskstr.sld_scriptsequences
+#, fuzzy
+msgctxt "lazdatadeskstr.sld_scriptsequences"
+msgid "Sequences"
+msgstr "Послідовності"
+
+#: lazdatadeskstr.sld_scriptsequencevalues
+msgid "Sequence values"
+msgstr ""
+
+#: lazdatadeskstr.sld_scripttables
+#, fuzzy
+msgctxt "lazdatadeskstr.sld_scripttables"
+msgid "Tables"
+msgstr "Таблиці"
+
+#: lazdatadeskstr.sld_scripttriggers
+msgctxt "lazdatadeskstr.sld_scripttriggers"
+msgid "Triggers"
+msgstr ""
+
+#: lazdatadeskstr.sld_scriptusertypes
+msgctxt "lazdatadeskstr.sld_scriptusertypes"
+msgid "User types"
+msgstr ""
+
+#: lazdatadeskstr.sld_scriptviews
+msgctxt "lazdatadeskstr.sld_scriptviews"
+msgid "Views"
+msgstr ""
 
 #: lazdatadeskstr.sld_select
 msgid "&Select"
@@ -648,6 +873,10 @@ msgstr "Вибрати/Оновити/Вставити поля"
 #: lazdatadeskstr.sld_separator
 msgid "-"
 msgstr "-"
+
+#: lazdatadeskstr.sld_sqldialect
+msgid "SQL &dialect"
+msgstr ""
 
 #: lazdatadeskstr.sld_startempty
 msgid "Thanks, I know what to do"
@@ -677,6 +906,11 @@ msgstr "Таблиці і &Поля"
 msgid "Test connection"
 msgstr "Перевірити з'єднання"
 
+#: lazdatadeskstr.sld_translationissues
+#, object-pascal-format
+msgid "Translated from %s to %s"
+msgstr ""
+
 #: lazdatadeskstr.sld_unknowntype
 msgid "Unknown type"
 msgstr "Невідомий тип"
@@ -685,15 +919,24 @@ msgstr "Невідомий тип"
 msgid "&Update"
 msgstr "&Оновлення"
 
+#: lazdatadeskstr.sld_updateexistingobjects
+msgid "Update existing objects"
+msgstr ""
+
 #: lazdatadeskstr.sld_updateexistingtables
 msgid "Update existing tables"
 msgstr "Оновити наявні таблиці"
+
+#: lazdatadeskstr.sld_usedelimiter
+msgid "Use DELIMITER instead of SET TERM"
+msgstr ""
 
 #: lazdatadeskstr.sld_username
 msgid "Username"
 msgstr "Ім'я користувача"
 
 #: lazdatadeskstr.sld_view
+msgctxt "lazdatadeskstr.sld_view"
 msgid "View"
 msgstr "Перегляд"
 
@@ -705,6 +948,18 @@ msgstr "Завантажити SQL"
 #, object-pascal-format
 msgid "Enter a name for the new %s"
 msgstr "Введіть назву для нового %s"
+
+#: lazdatadeskstr.snameforgrant
+msgid "Enter the name of the object to grant privileges on"
+msgstr ""
+
+#: lazdatadeskstr.snewcheckconstraintde
+msgid "New check constraint"
+msgstr ""
+
+#: lazdatadeskstr.snewcolumnde
+msgid "New column"
+msgstr ""
 
 #: lazdatadeskstr.snewconnection
 msgid "New connection"
@@ -727,6 +982,10 @@ msgstr "Новий домен"
 #: lazdatadeskstr.snewdomainname
 msgid "Enter a name for the new domain:"
 msgstr "Введіть назву нового домену:"
+
+#: lazdatadeskstr.snewexceptionde
+msgid "New exception"
+msgstr ""
 
 #: lazdatadeskstr.snewfield
 #, object-pascal-format
@@ -754,6 +1013,10 @@ msgstr ""
 msgid "Enter a name for the new foreign key:"
 msgstr "Введіть назву нового зовнішнього ключа:"
 
+#: lazdatadeskstr.snewgrantde
+msgid "New grant"
+msgstr ""
+
 #: lazdatadeskstr.snewindex
 #, object-pascal-format
 msgid "Create new index on table %s"
@@ -773,6 +1036,26 @@ msgstr "Введіть назву нового індекса:"
 #, object-pascal-format
 msgid "Create new %s"
 msgstr "Створити новий %s"
+
+#: lazdatadeskstr.snewobjectmenu
+msgid "New object"
+msgstr ""
+
+#: lazdatadeskstr.snewparamde
+msgid "New parameter"
+msgstr ""
+
+#: lazdatadeskstr.snewprocedurede
+msgid "New procedure"
+msgstr ""
+
+#: lazdatadeskstr.snewrolede
+msgid "New role"
+msgstr ""
+
+#: lazdatadeskstr.snewschemade
+msgid "New schema"
+msgstr ""
 
 #: lazdatadeskstr.snewsequence
 msgid "Create new sequence"
@@ -800,6 +1083,22 @@ msgstr ""
 msgid "Enter a name for the new table:"
 msgstr "Введіть ім'я для нової таблиці:"
 
+#: lazdatadeskstr.snewtriggerde
+msgid "New trigger"
+msgstr ""
+
+#: lazdatadeskstr.snewuniqueconstraintde
+msgid "New unique constraint"
+msgstr ""
+
+#: lazdatadeskstr.snewusertypede
+msgid "New user type"
+msgstr ""
+
+#: lazdatadeskstr.snewviewde
+msgid "New view"
+msgstr ""
+
 #: lazdatadeskstr.snext
 msgid "Next"
 msgstr "Наступний"
@@ -807,6 +1106,14 @@ msgstr "Наступний"
 #: lazdatadeskstr.sno
 msgid "No"
 msgstr "Ні"
+
+#: lazdatadeskstr.snodecheckconstraints
+msgid "Check constraints"
+msgstr ""
+
+#: lazdatadeskstr.snodecolumns
+msgid "Columns"
+msgstr ""
 
 #: lazdatadeskstr.snodedatabase
 msgctxt "lazdatadeskstr.snodedatabase"
@@ -818,8 +1125,14 @@ msgid "Data dictionary"
 msgstr "Словник даних"
 
 #: lazdatadeskstr.snodedomains
+msgctxt "lazdatadeskstr.snodedomains"
 msgid "Domains"
 msgstr "Домени"
+
+#: lazdatadeskstr.snodeexceptions
+msgctxt "lazdatadeskstr.snodeexceptions"
+msgid "Exceptions"
+msgstr ""
 
 #: lazdatadeskstr.snodefields
 msgctxt "lazdatadeskstr.snodefields"
@@ -827,10 +1140,17 @@ msgid "Fields"
 msgstr "Поля"
 
 #: lazdatadeskstr.snodeforeignkeys
+msgctxt "lazdatadeskstr.snodeforeignkeys"
 msgid "Foreign keys"
 msgstr "Зовнішні ключі"
 
+#: lazdatadeskstr.snodegrants
+msgctxt "lazdatadeskstr.snodegrants"
+msgid "Grants"
+msgstr ""
+
 #: lazdatadeskstr.snodeindexes
+msgctxt "lazdatadeskstr.snodeindexes"
 msgid "Indexes"
 msgstr "Індекси"
 
@@ -842,7 +1162,27 @@ msgstr "Індексні поля: "
 msgid "Index options: "
 msgstr "Індексні параметри: "
 
+#: lazdatadeskstr.snodeparams
+msgid "Parameters"
+msgstr ""
+
+#: lazdatadeskstr.snodeprocedures
+msgctxt "lazdatadeskstr.snodeprocedures"
+msgid "Procedures"
+msgstr ""
+
+#: lazdatadeskstr.snoderoles
+msgctxt "lazdatadeskstr.snoderoles"
+msgid "Roles"
+msgstr ""
+
+#: lazdatadeskstr.snodeschemas
+msgctxt "lazdatadeskstr.snodeschemas"
+msgid "Schemas"
+msgstr ""
+
 #: lazdatadeskstr.snodesequences
+msgctxt "lazdatadeskstr.snodesequences"
 msgid "Sequences"
 msgstr "Послідовності"
 
@@ -851,20 +1191,51 @@ msgid "Table Data"
 msgstr "Дані Таблиці"
 
 #: lazdatadeskstr.snodetables
+msgctxt "lazdatadeskstr.snodetables"
 msgid "Tables"
 msgstr "Таблиці"
+
+#: lazdatadeskstr.snodetriggers
+msgctxt "lazdatadeskstr.snodetriggers"
+msgid "Triggers"
+msgstr ""
+
+#: lazdatadeskstr.snodeuniqueconstraints
+msgid "Unique constraints"
+msgstr ""
+
+#: lazdatadeskstr.snodeusertypes
+msgctxt "lazdatadeskstr.snodeusertypes"
+msgid "User types"
+msgstr ""
+
+#: lazdatadeskstr.snodeviews
+msgctxt "lazdatadeskstr.snodeviews"
+msgid "Views"
+msgstr ""
 
 #: lazdatadeskstr.sobject
 msgid "Object"
 msgstr "Об'єкт"
 
+#: lazdatadeskstr.sparam
+#, fuzzy
+msgctxt "lazdatadeskstr.sparam"
+msgid "Parameter"
+msgstr "Параметр"
+
 #: lazdatadeskstr.sparameter
+msgctxt "lazdatadeskstr.sparameter"
 msgid "Parameter"
 msgstr "Параметр"
 
 #: lazdatadeskstr.sprevious
 msgid "Previous"
 msgstr "Попередній"
+
+#: lazdatadeskstr.sprocedure
+msgid "Procedure"
+msgstr ""
 
 #: lazdatadeskstr.sql_noconnectionsfound
 msgid ""
@@ -891,6 +1262,10 @@ msgstr "Вибрано записів: %d"
 msgid "Retry the statement"
 msgstr "Повторити інструкцію"
 
+#: lazdatadeskstr.srole
+msgid "Role"
+msgstr ""
+
 #: lazdatadeskstr.srollback
 msgid "Rollback"
 msgstr "Відкотити"
@@ -911,6 +1286,10 @@ msgstr "Зберегти SQL"
 #: lazdatadeskstr.ssavedata
 msgid "Save changes"
 msgstr "Зберегти зміни"
+
+#: lazdatadeskstr.sschema
+msgid "Schema"
+msgstr ""
 
 #: lazdatadeskstr.sscriptaborted
 #, object-pascal-format
@@ -953,6 +1332,10 @@ msgstr "%s : Інструкцію виконано успішно."
 msgid "SQL files|*.sql|All files|*.*"
 msgstr "Файли SQL|*.sql|Всі файли|*.*"
 
+#: lazdatadeskstr.ssqlsource
+msgid "SQL"
+msgstr ""
+
 #: lazdatadeskstr.ssqlstatus
 #, object-pascal-format
 msgid "SQL State: %s"
@@ -969,6 +1352,14 @@ msgstr "Продовжити, зупинитись на наступній по�
 #: lazdatadeskstr.stable
 msgid "Table"
 msgstr "Таблиця"
+
+#: lazdatadeskstr.strigger
+msgid "Trigger"
+msgstr ""
+
+#: lazdatadeskstr.suniqueconstraint
+msgid "Unique constraint"
+msgstr ""
 
 #: lazdatadeskstr.sunknownconnection
 #, object-pascal-format
@@ -988,9 +1379,19 @@ msgstr "Так, використати активний словник"
 msgid "No, import in a new dictionary"
 msgstr "Ні, імпортувати в новий словник"
 
+#: lazdatadeskstr.susertype
+msgid "User type"
+msgstr ""
+
 #: lazdatadeskstr.svalue
 msgid "Value"
 msgstr "Значення"
+
+#: lazdatadeskstr.sview
+#, fuzzy
+msgctxt "lazdatadeskstr.sview"
+msgid "View"
+msgstr "Перегляд"
 
 #: lazdatadeskstr.swhichcurrentdicttouse
 msgid "A data dictionary is active.Would you like to import into this data dictionary ?"
