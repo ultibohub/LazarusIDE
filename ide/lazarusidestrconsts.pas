@@ -6319,12 +6319,13 @@ resourcestring
     +'repeat key)';
   optEdCompleteCancelIfOpenedByDot = 'Cancel, if opened by dot';
   optEdCompleteManagePresetChoicesForCon = 'Dialog presets';
-  optEdCompleteRemoveStoredChoicesForSel = 'Uncheck to remove stored choices for dialogs';
-  optEdCompleteThereAreNoStoredChoicesFo = 'There are no stored choices for any dialogs';
+  optEdCompleteRemoveStoredChoicesForSel = 'Uncheck to remove stored choices for dialogs.';
+  optEdCompleteThereAreNoStoredChoicesFo = 'There are no stored choices for any dialogs.';
   optEdCompleteSaveAllModifiedSourceFile = 'Save all modified source files?';
   optEdCompleteSaveAllModifiedFilesBefor = 'Save all modified files before IDE rebuild';
   optEdCompleteAlwaysSave = 'Always save';
   optEdCompleteNeverSave = 'Never save';
+  optEdCompleteBuildAborted = 'Build aborted';
 
 implementation
 

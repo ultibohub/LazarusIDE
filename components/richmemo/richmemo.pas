@@ -218,16 +218,16 @@ type
     
     procedure SetTextAttributes(TextStart, TextLen: Integer; const TextParams: TFontParams); virtual;
     function GetTextAttributes(TextStart: Integer; out TextParams: TFontParams): Boolean; virtual;
-    function GetStyleRange(CharOfs: Integer; var RangeStart, RangeLen: Integer): Boolean; virtual;
+    function GetStyleRange(CharOfs: Integer; out RangeStart, RangeLen: Integer): Boolean; virtual;
 
-    function GetParaAlignment(TextStart: Integer; var AAlign: TParaAlignment): Boolean; overload; virtual;
+    function GetParaAlignment(TextStart: Integer; out AAlign: TParaAlignment): Boolean; overload; virtual;
     function GetParaAlignment(TextStart: Integer): TParaAlignment; overload;
     procedure SetParaAlignment(TextStart, TextLen: Integer; AAlign: TParaAlignment); virtual;
     function GetParaMetric(TextStart: Integer; out AMetric: TParaMetric): Boolean; virtual;
     procedure SetParaMetric(TextStart, TextLen: Integer; const AMetric: TParaMetric); virtual;
     function GetParaNumbering(TextStart: Integer; out ANumber: TParaNumbering): Boolean; virtual;
     procedure SetParaNumbering(TextStart, TextLen: Integer; const ANumber: TParaNumbering); virtual;
-    function GetParaRange(CharOfs: Integer; var ParaRange: TParaRange): Boolean; virtual;
+    function GetParaRange(CharOfs: Integer; out ParaRange: TParaRange): Boolean; virtual;
     function GetParaRange(CharOfs: Integer; var TextStart, TextLength: Integer): Boolean;
 
     procedure SetParaTabs(TextStart, TextLen: Integer; const AStopList: TTabStopList); virtual;
@@ -344,7 +344,7 @@ type
     property ZoomFactor;
   end;
 
-procedure InitFontParams(out p: TFontParams);
+procedure InitFontParams(out p: TFontParams);  deprecated 'Use Default() intrinsic to initialize a TFontParams variable';
 function GetFontParams(styles: TFontStyles): TFontParams; overload;
 function GetFontParams(color: TColor; styles: TFontStyles): TFontParams; overload;
 function GetFontParams(const Name: String; color: TColor; styles: TFontStyles): TFontParams; overload;
@@ -359,7 +359,7 @@ procedure InitTabStopList(out tabs: TTabStopList); overload;
 procedure InitTabStopList(out tabs: TTabStopList; const TabStopsPt: array of double); overload;
 procedure InitPrintParams(out prm: TPrintParams);
 
-procedure InitTextUIParams(var prm: TTextUIParam);
+procedure InitTextUIParams(out prm: TTextUIParam);
 
 var
   RTFLoadStream : function (AMemo: TCustomRichMemo; Source: TStream): Boolean = nil;
@@ -372,7 +372,7 @@ uses
 
 procedure InitFontParams(out p: TFontParams);
 begin
-  FillChar(p, SizeOf(p), 0);
+  p := Default(TFontParams);
 end;
 
 function GetFontParams(styles: TFontStyles): TFontParams; overload;
@@ -392,7 +392,7 @@ end;
 
 function GetFontParams(const Name: String; Size: Integer; color: TColor; styles: TFontStyles): TFontParams; overload;
 begin
-  InitFontParams(Result);
+  Result := Default(TFontParams);
   Result.Name := Name;
   Result.Size := Size;
   Result.Color := color;
@@ -435,7 +435,7 @@ var
   data   : TFontData;
   wstest : Boolean;
 begin
-  InitFontParams(Result);
+  Result := Default(TFontParams);
   if not Assigned(AFont) then Exit;
 
   if AFont.Reference.Handle <> 0 then begin
@@ -463,13 +463,13 @@ end;
 
 procedure InitParaMetric(out m: TParaMetric);
 begin
-  FillChar(m, sizeof(m), 0);
+  m := Default(TParaMetric);
   m.LineSpacing:=DefLineSpacing;
 end;
 
 procedure InitParaNumbering(out n: TParaNumbering);
 begin
-  FillChar(n, sizeof(n), 0);
+  n := Default(TParaNumbering);
 end;
 
 procedure InitParaNumber(out n: TParaNumbering; ASepChar: WideChar; StartNum: Integer);
@@ -488,7 +488,7 @@ end;
 
 procedure InitTabStopList(out tabs: TTabStopList);
 begin
-  FillChar(tabs, sizeof(tabs), 0);
+  tabs := Default(TTabStopList);
 end;
 
 procedure InitTabStopList(out tabs: TTabStopList; const TabStopsPt: array of double);
@@ -505,12 +505,12 @@ end;
 
 procedure InitPrintParams(out prm: TPrintParams);
 begin
-  FillChar(prm, sizeof(prm), 0);
+  prm := Default(TPrintParams);
 end;
 
-procedure InitTextUIParams(var prm: TTextUIParam);
+procedure InitTextUIParams(out prm: TTextUIParam);
 begin
-  FillChar(prm, sizeof(prm), 0);
+  prm := Default(TTextUIParam);
 end;
 
 { TRichMemoInline }
@@ -601,11 +601,11 @@ end;
 
 function TCustomRichMemo.GetZoomFactor: Double;
 begin
-  Result:=fZoomFactor;
   if HandleAllocated then begin
     if TWSCustomRichMemoClass(WidgetSetClass).GetZoomFactor(Self, Result) then
       fZoomFactor:=Result;
   end;
+  Result:=fZoomFactor;
 end;
 
 procedure TCustomRichMemo.SetZoomFactor(AValue: Double);
@@ -696,7 +696,7 @@ begin
     Result := false;
 end;
 
-function TCustomRichMemo.GetStyleRange(CharOfs: Integer; var RangeStart,
+function TCustomRichMemo.GetStyleRange(CharOfs: Integer; out RangeStart,
   RangeLen: Integer): Boolean;
 begin
   if HandleAllocated then begin
@@ -710,7 +710,7 @@ begin
 end;
 
 function TCustomRichMemo.GetParaAlignment(TextStart: Integer;
-  var AAlign: TParaAlignment): Boolean;
+  out AAlign: TParaAlignment): Boolean;
 begin
   Result := HandleAllocated
     and isValidCharOfs(TextStart)
@@ -763,7 +763,7 @@ begin
 end;
 
 function TCustomRichMemo.GetParaRange(CharOfs: Integer;
-  var ParaRange: TParaRange): Boolean;
+  out ParaRange: TParaRange): Boolean;
 begin
   Result:=false;
   if not HandleAllocated then HandleNeeded;
@@ -868,7 +868,7 @@ procedure TCustomRichMemo.SetRangeParams(TextStart, TextLength: Integer; ModifyM
 var
   fnt : TFontParams;
 begin
-  InitFontParams(fnt);
+  fnt:=Default(TFontParams);
   fnt.Name:=FontName;
   fnt.Size:=FontSize;
   fnt.Color:=FontColor;

@@ -1160,6 +1160,7 @@ type
     FMDIArea: TGtk3MDIArea; //available only when LCLObject is fsMDIForm
     FWaylandIconified: Boolean;
     FWasActive: Boolean;
+    FInitialBackground: Boolean;
 
     {Deferred resize: when SetBounds is called from within the synchronous
      WindowSizeAllocate delivery, resize() is deferred to a g_idle_add callback
@@ -1190,6 +1191,7 @@ type
     class procedure WaylandPopupSetFocus(AWindow: PGtkWindow; AWidget: PGtkWidget;
       AData: gpointer); cdecl; static;
     class procedure WaylandAnnounceCSD(AWidget: PGtkWidget; AData: gpointer); cdecl; static;
+    class procedure WindowRealizeBackground(AWidget: PGtkWidget; AData: gpointer); cdecl; static;
     class function DeferredResizeCB(data: gpointer): gboolean; cdecl; static;
     class function MenuBarEnterNotify(AWidget: PGtkWidget; AEvent: PGdkEventCrossing; AData: gpointer): gboolean; cdecl; static;
   protected
@@ -1385,6 +1387,9 @@ implementation
 uses {$IFDEF GTK3DEBUGKEYPRESS}TypInfo,{$ENDIF}gtk3int, gtk3caret, imglist,
   uriparser, lclproc, LazLogger, WSControls;
 
+procedure gdk_window_set_background_rgba(window: PGdkWindow; rgba: PGdkRGBA); cdecl; external LazGdk3_library name 'gdk_window_set_background_rgba';
+procedure gdk_window_set_background_pattern(window: PGdkWindow; pattern: Pcairo_pattern_t); cdecl; external LazGdk3_library name 'gdk_window_set_background_pattern';
+
 procedure Gtk3UpdateNonModalOverModal(const AModalLevel: Integer; const AFocused: PGtkWidget);
 var
   I: Integer;
@@ -1445,6 +1450,20 @@ end;
 {$i gtk3lclnotebook.inc}
 {$i gtk3lclmenuitem.inc}
 {$i gtk3lclscrolledwindow.inc}
+
+function Gtk3IsButtonEventFromOtherWindow(AGtk3Widget: TGtk3Widget; AWidget: PGtkWidget; AEvent: PGdkEvent): Boolean;
+var
+  AWindow: PGdkWindow;
+begin
+  Result := False;
+  if not (wtWindow in AGtk3Widget.WidgetType) or (AWidget <> AGtk3Widget.Widget) or
+    not Gtk3IsGtkWindow(AWidget) then
+    exit;
+  AWindow := AWidget^.get_window;
+  if (AWindow = nil) or (AEvent^.button.window = nil) then
+    exit;
+  Result := gdk_window_get_toplevel(AEvent^.button.window) <> AWindow;
+end;
 
 class function TGtk3Widget.WidgetEvent(widget: PGtkWidget; event: PGdkEvent; data: GPointer): gboolean; cdecl;
 var
@@ -1586,6 +1605,9 @@ begin
         end;
       end;
 
+      if Gtk3IsButtonEventFromOtherWindow(TGtk3Widget(Data), Widget, Event) then
+        exit;
+
       // set focus before gtk does that, so we have same behaviour as other ws
       if TGtk3Widget(Data).GetFocusableByMouse and
         not TGtk3Widget(Data).LCLObject.Focused and
@@ -1622,6 +1644,9 @@ begin
     end;
   GDK_2BUTTON_PRESS:
     begin
+      if Gtk3IsButtonEventFromOtherWindow(TGtk3Widget(Data), Widget, Event) then
+        exit;
+
       // set focus before gtk does that, so we have same behaviour as other ws
       if TGtk3Widget(Data).GetFocusableByMouse and
         not TGtk3Widget(Data).LCLObject.Focused and
@@ -1633,6 +1658,9 @@ begin
     end;
   GDK_3BUTTON_PRESS:
     begin
+      if Gtk3IsButtonEventFromOtherWindow(TGtk3Widget(Data), Widget, Event) then
+        exit;
+
       // set focus before gtk does that, so we have same behaviour as other ws
       if TGtk3Widget(Data).GetFocusableByMouse and
         not TGtk3Widget(Data).LCLObject.Focused and
@@ -1648,6 +1676,9 @@ begin
     begin
       {if not ((csClickEvents in TGtk3Widget(Data).LCLObject.ControlStyle) and
          (csClicked in TGtk3Widget(Data).LCLObject.ControlState)) then }
+
+      if Gtk3IsButtonEventFromOtherWindow(TGtk3Widget(Data), Widget, Event) then
+        exit;
 
       if TGtk3Widget(Data).LCLObject is TButtonControl then exit;
 
@@ -16193,6 +16224,12 @@ var
   NColor: TColor;
 begin
   inherited DoBeforeLCLPaint;
+  if FInitialBackground then
+  begin
+    FInitialBackground := False;
+    if Gtk3IsGtkWindow(FWidget) and Gtk3IsGdkWindow(FWidget^.get_window) then
+      gdk_window_set_background_pattern(FWidget^.get_window, nil);
+  end;
   if not Visible then
     exit;
 
@@ -17156,6 +17193,25 @@ begin
   end;
 end;
 
+class procedure TGtk3Window.WindowRealizeBackground(AWidget: PGtkWidget; AData: gpointer); cdecl;
+var
+  AWindow: PGdkWindow;
+  AColor: TColor;
+  ARGBA: TGdkRGBA;
+begin
+  if (AData = nil) or (TGtk3Window(AData).LCLObject = nil) then
+    exit;
+  AWindow := AWidget^.get_window;
+  if not Gtk3IsGdkWindow(AWindow) then
+    exit;
+  AColor := TGtk3Window(AData).LCLObject.Color;
+  if (AColor = clDefault) or (AColor = clNone) then
+    AColor := clForm;
+  ARGBA := TColortoTGdkRGBA(ColorToRGB(AColor));
+  gdk_window_set_background_rgba(AWindow, @ARGBA);
+  TGtk3Window(AData).FInitialBackground := True;
+end;
+
 class procedure TGtk3Window.WaylandAnnounceCSD(AWidget: PGtkWidget;
   AData: gpointer); cdecl;
 var
@@ -17180,6 +17236,16 @@ begin
       TGCallback(@WaylandAnnounceCSD), Self, nil, [G_CONNECT_AFTER]);
     if FWidget^.get_realized then
       WaylandAnnounceCSD(PGtkWidget(FWidget), Self);
+  end;
+  if not GTK3WidgetSet.IsWayland and (wtWindow in FWidgetType) and
+    not (wtHintWindow in FWidgetType) and not IsDesigning and
+    Gtk3IsGtkWindow(FWidget) and (LCLObject is TCustomForm) and
+    (TCustomForm(LCLObject).BorderStyle <> bsNone) then
+  begin
+    g_signal_connect_data(PGtkWidget(FWidget), 'realize',
+      TGCallback(@WindowRealizeBackground), Self, nil, [G_CONNECT_AFTER]);
+    if FWidget^.get_realized then
+      WindowRealizeBackground(PGtkWidget(FWidget), Self);
   end;
   if not IsDesigning then
   begin

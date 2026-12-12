@@ -166,16 +166,16 @@ type
     class function SetDefaultTextStyle(RichEditWnd: Handle; Params: TIntFontParams): Boolean; virtual;
     class function SetSelectedTextStyle(RichEditWnd: Handle; Params: TIntFontParams;
       useMask: Boolean = false; AModifyMask: TTextModifyMask = []): Boolean; virtual;
-    class function GetSelectedTextStyle(RichEditWnd: Handle; var Params: TIntFontParams): Boolean; virtual;
+    class function GetSelectedTextStyle(RichEditWnd: Handle; out Params: TIntFontParams): Boolean; virtual;
     class procedure SetTextUIStyle(RichEditWnd: Handle; const ui: TTextUIParam); virtual;
-    class function GetTextUIStyle(RichEditWnd: Handle; var ui: TTextUIParam): Boolean; virtual;
+    class function GetTextUIStyle(RichEditWnd: Handle; out ui: TTextUIParam): Boolean; virtual;
 
-    class function GetStyleRange(RichEditWnd: Handle; TextStart: Integer; var RangeStart, RangeLen: Integer): Boolean; virtual;
-    class procedure GetSelection(RichEditWnd: Handle; var TextStart, TextLen: Integer); virtual;      
+    class function GetStyleRange(RichEditWnd: Handle; TextStart: Integer; out RangeStart, RangeLen: Integer): Boolean; virtual;
+    class procedure GetSelection(RichEditWnd: Handle; out TextStart, TextLen: Integer); virtual;
     class procedure SetSelection(RichEditWnd: Handle; TextStart, TextLen: Integer); virtual;
 
     // WARNING: GetSelRange, is causing changes in Selection!
-    class procedure GetSelRange(RichEditWnd: Handle; var sr: TCHARRANGE); virtual;
+    class procedure GetSelRange(RichEditWnd: Handle; out sr: TCHARRANGE); virtual;
     class procedure SetSelRange(RichEditWnd: Handle; const sr: TCHARRANGE); virtual;
 
     class procedure SetHideSelection(RichEditWnd: Handle; AValue: Boolean); virtual;
@@ -187,12 +187,12 @@ type
     class function GetTextA(RichEditWnd: Handle; inSelection: Boolean): AnsiString; virtual;
     class function GetTextUtf8(RichEditWnd: Handle; inSelection: Boolean): string;
 
-    class procedure GetPara2(RichEditWnd: Handle; TextStart: Integer; var para: PARAFORMAT2); virtual;
+    class procedure GetPara2(RichEditWnd: Handle; TextStart: Integer; out para: PARAFORMAT2); virtual;
     class procedure SetPara2(RichEditWnd: Handle; TextStart, TextLen: Integer; const para: PARAFORMAT2); virtual;
     // the ugly Find() overload, might go away eventually
     class function Find(RichEditWnd: THandle; const ANiddle: WideString; const ASearch: TIntSearchOpt; var TextLen: Integer): Integer; virtual; overload;
     class function Find(RichEditWnd: THandle; const ANiddle: WideString; const ASearch: TIntSearchOpt): Integer; overload;
-    class procedure GetParaRange(RichEditWnd: Handle; TextStart: integer; var para: TParaRange); virtual;
+    class procedure GetParaRange(RichEditWnd: Handle; TextStart: integer; out para: TParaRange); virtual;
 
     class procedure GetScroll(RichEditWnd: Handle; out pt: TPoint); virtual;
     class procedure SetScroll(RichEditWnd: Handle; const pt: TPoint); virtual;
@@ -203,6 +203,22 @@ type
   TRichManagerClass = class of TRichEditManager;
 
   { TRichEditManagerWinXP }
+
+  {
+    ToDo:
+    Throughout the source code there is only 1 reference to TRichEditManagerWinXP:
+    in TRichEditManager.LinkNotifyToInfo there is a branch that calls TRichEditManagerWinXP.LinkNotifyToInfo
+
+    The global RichEditManager variable is never set to TRichEditManagerWinXP.
+
+    I think that this implies that TRichEditManagerWinXP.SetTextUIStyle is never used.
+    This needs testing on WinXP:
+    1. is this conclusion correct?
+    2. if so, does TRichEditManager.SetTextUIStyle also need a branch that calls TRichEditManagerWinXP.SetTextUIStyle?
+       or
+    3. should we initialize RichEditManager to TRichEditManagerWinXP when running on XP (and then also adapt TRichEditManagerWinXP.LinkNotifyToInfo)
+
+  }
 
   TRichEditManagerWinXP = class(TRichEditManager)
     class procedure SetTextUIStyle(RichEditWnd: Handle; const ui: TTextUIParam); override;
@@ -259,7 +275,6 @@ implementation
 
 const
   GlobalRichClass : AnsiString = '';
-  UnicodeEnabledOS : Boolean = true; // todo: implement it to work with Windows 9x, if necessary
   
 const
   TwipsInFontSize = 20; // see MSDN for CHARFORMAT Structure CFM_SIZE
@@ -275,9 +290,7 @@ begin
     if LoadLibrary('Msftedit.dll') <> 0 then begin
       GlobalRichClass := 'RichEdit50W';
     end else if LoadLibrary('RICHED20.DLL') <> 0 then begin
-      if UnicodeEnabledOS then GlobalRichClass := 'RichEdit20W'
-      else
-      GlobalRichClass := 'RichEdit20A'
+      GlobalRichClass := 'RichEdit20W'
     end else if LoadLibrary('RICHED32.DLL') <> 0 then begin
       GlobalRichClass := 'RichEdit';
     end;
@@ -328,16 +341,18 @@ begin
   else Result:=vpNormal;
 end;
          
-procedure CharFormatToFontParams(const fmt: TCHARFORMAT; var Params: TIntFontParams);
+procedure CharFormatToFontParams(const fmt: TCHARFORMAT; out Params: TIntFontParams);
 begin
+  Params := Default(TIntFontParams);
   Params.Name := fmt.szFaceName;
   Params.Size := Round(fmt.yHeight/TwipsInFontSize);
   Params.Color := fmt.crTextColor;
   Params.Style := EffectsToFontStyles(fmt.dwEffects);
 end;
 
-procedure CharFormatToFontParams(const fmt: TCHARFORMAT2; var Params: TIntFontParams);
+procedure CharFormatToFontParams(const fmt: TCHARFORMAT2; out Params: TIntFontParams);
 begin
+  Params := Default(TIntFontParams);
   Params.Name := fmt.szFaceName;
   Params.Size := Round(fmt.yHeight/TwipsInFontSize);
   Params.Color := fmt.crTextColor;
@@ -492,7 +507,7 @@ begin
 end;
 
 class function TRichEditManager.GetSelectedTextStyle(RichEditWnd: Handle;  
-  var Params: TIntFontParams): Boolean; 
+  out Params: TIntFontParams): Boolean;
 var
   w     : WPARAM;
   fmt   : TCHARFORMAT2;
@@ -544,7 +559,7 @@ begin
   SendMessage(RichEditWnd, EM_SETCHARFORMAT, w, PtrInt(@fmt));
 end;
 
-class function TRichEditManager.GetTextUIStyle(RichEditWnd: Handle; var ui: TTextUIParam): Boolean;
+class function TRichEditManager.GetTextUIStyle(RichEditWnd: Handle; out ui: TTextUIParam): Boolean;
 var
   w   : WPARAM;
   fmt : TCHARFORMAT2;
@@ -574,7 +589,7 @@ type
   Tgettextlengthex = richedit_gettextlengthex;
 
 class function TRichEditManager.GetStyleRange(RichEditWnd: Handle; TextStart: Integer; 
-  var RangeStart, RangeLen: Integer): Boolean; 
+  out RangeStart, RangeLen: Integer): Boolean;
 var
   len     : integer;
   fmt     : TCHARFORMAT;
@@ -686,7 +701,7 @@ begin
   Result := true;  
 end;
 
-class procedure TRichEditManager.GetSelection(RichEditWnd: Handle; var TextStart, TextLen: Integer); 
+class procedure TRichEditManager.GetSelection(RichEditWnd: Handle; out TextStart, TextLen: Integer);
 var
   Range  : TCHARRANGE;
 begin
@@ -706,7 +721,7 @@ begin
   SendMessage(RichEditWnd, EM_EXSETSEL, 0, PtrInt(@Range));
 end;
 
-class procedure TRichEditManager.GetSelRange(RichEditWnd: Handle; var sr: TCHARRANGE);
+class procedure TRichEditManager.GetSelRange(RichEditWnd: Handle; out sr: TCHARRANGE);
 var
   st: Integer;
 begin
@@ -817,7 +832,6 @@ end;
 class procedure TRichEditManager.SetText(RichEditWnd:Handle;
   const Text: WideString; TextStart, ReplaceLength:Integer);
 var
-  AnsiText : AnsiString;
   txt      : PChar;
   sr       : TCHARRANGE;
 const
@@ -827,14 +841,8 @@ begin
   SetSelection(RichEditWnd, TextStart, ReplaceLength);
 
   txt:=nil;
-  if UnicodeEnabledOS then begin
-    if Text<>'' then txt:=@Text[1];
-    SendMessageW(RichEditWnd, EM_REPLACESEL, UNDO_FLAG, LPARAM(txt));
-  end else begin
-    AnsiText:=Text;
-    if AnsiText<>'' then txt:=@AnsiText[1];
-    SendMessageA(RichEditWnd, EM_REPLACESEL, UNDO_FLAG, LPARAM(txt));
-  end;
+  if Text<>'' then txt:=@Text[1];
+  SendMessageW(RichEditWnd, EM_REPLACESEL, UNDO_FLAG, LPARAM(txt));
 
   SetSelRange(RichEditWnd, sr);
 end;
@@ -893,14 +901,11 @@ end;
 class function TRichEditManager.GetTextUtf8(RichEditWnd: Handle;
   inSelection: Boolean): string;
 begin
-  if UnicodeEnabledOS then
-    Result:=UTF8Encode(GetTextW(RichEditWnd, inSelection))
-  else
-    Result:=AnsiToUtf8(GetTextA(RichEditWnd, inSelection));
+  Result:=UTF8Encode(GetTextW(RichEditWnd, inSelection))
 end;
 
 class procedure TRichEditManager.GetPara2(RichEditWnd: Handle; TextStart: Integer;
-  var para: PARAFORMAT2);
+  out para: PARAFORMAT2);
 var
   sr : TCHARRANGE;
 begin
@@ -939,9 +944,7 @@ class function TRichEditManager.Find(RichEditWnd: THandle;
   const ANiddle: WideString; const ASearch: TIntSearchOpt; var TextLen: Integer): Integer;
 var
   fw: TFINDTEXTEXW;
-  fa: TFINDTEXTEXA;
   opt: WParam;
-  txt: string;
   mn, mx : Integer;
 begin
   if ANiddle='' then begin
@@ -968,24 +971,15 @@ begin
     end;
   end;
 
-  if UnicodeEnabledOS then begin
-    fw.chrg.cpMin := mn;
-    fw.chrg.cpMax := mx;
-    fw.lpstrText := PWideChar(@ANiddle[1]);
-    Result := SendMessage(RichEditWnd, EM_FINDTEXTEXW, opt, LParam(@fw));
-    if Result>=0 then TextLen:=fw.chrgText.cpMax-fw.chrgText.cpMin;
-  end else begin
-    fa.chrg.cpMin := mn;
-    fa.chrg.cpMax := mx;
-    txt:=ANiddle;
-    fa.lpstrText := PAnsiChar(@txt[1]);
-    Result := SendMessage(RichEditWnd, EM_FINDTEXTEX, opt, LParam(@fa));
-    if Result>=0 then TextLen:=fa.chrgText.cpMax-fa.chrgText.cpMin;
-  end;
+  fw.chrg.cpMin := mn;
+  fw.chrg.cpMax := mx;
+  fw.lpstrText := PWideChar(@ANiddle[1]);
+  Result := SendMessage(RichEditWnd, EM_FINDTEXTEXW, opt, LParam(@fw));
+  if Result>=0 then TextLen:=fw.chrgText.cpMax-fw.chrgText.cpMin;
 end;
 
 class procedure TRichEditManager.GetParaRange(RichEditWnd: Handle; TextStart: integer;
-  var para: TParaRange);
+  out para: TParaRange);
 var
   line: Integer;
   //txtlen: Integer;
@@ -1049,7 +1043,6 @@ end;
 class function TRichEditManager.LinkNotifyToInfo(RichEditWnd: Handle;
   const LinkNotify: TENLINK; var LinkInfo: TLinkMouseInfo): Boolean;
 var
-  gt : GETTEXTEX;
   l  : integer;
   olds, oldl : integer;
   st : TStringStream;

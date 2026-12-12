@@ -56,7 +56,7 @@ type
     class procedure PasteFromClipboard(const AWinControl: TWinControl); virtual;
     class function CanPasteFromClipboard(const AWinControl: TWinControl): Boolean; virtual;
     
-    class function GetStyleRange(const AWinControl: TWinControl; TextStart: Integer; var RangeStart, RangeLen: Integer): Boolean; virtual;
+    class function GetStyleRange(const AWinControl: TWinControl; TextStart: Integer; out RangeStart, RangeLen: Integer): Boolean; virtual;
     class function GetTextAttributes(const AWinControl: TWinControl; TextStart: Integer;
       out Params: TIntFontParams): Boolean; virtual;
 
@@ -67,7 +67,7 @@ type
     class procedure SetTextAttributes(const AWinControl: TWinControl; TextStart, TextLen: Integer; 
       const Params: TIntFontParams); virtual;
     class function GetParaAlignment(const AWinControl: TWinControl; TextStart: Integer;
-      var AAlign: TIntParaAlignment): Boolean; virtual;
+      out AAlign: TIntParaAlignment): Boolean; virtual;
     class procedure SetParaAlignment(const AWinControl: TWinControl; TextStart, TextLen: Integer;
       const AAlign: TIntParaAlignment); virtual;
     class function GetParaMetric(const AWinControl: TWinControl; TextStart: Integer;
@@ -76,7 +76,7 @@ type
       const AMetric: TIntParaMetric); virtual;
     class function GetParaNumbering(const AWinControl: TWinControl; TextStart: Integer;
       out ANumber: TIntParaNumbering): Boolean; virtual;
-    class function GetParaRange(const AWinControl: TWinControl; TextStart: Integer; var rng: TParaRange): Boolean; virtual;
+    class function GetParaRange(const AWinControl: TWinControl; TextStart: Integer; out rng: TParaRange): Boolean; virtual;
     class procedure SetParaNumbering(const AWinControl: TWinControl; TextStart, TextLen: Integer;
       const ANumber: TIntParaNumbering); virtual;
 
@@ -106,7 +106,7 @@ type
     class function SearchEx(const AWinControl: TWinControl; const ANiddle: string; const SearchOpts: TIntSearchOpt; var TextStart, TextLength: Integer): Boolean; virtual;
 
     class procedure SetZoomFactor(const AWinControl: TWinControl; AZoomFactor: Double); virtual;
-    class function GetZoomFactor(const AWinControl: TWinControl; var AZoomFactor:Double): Boolean; virtual;
+    class function GetZoomFactor(const AWinControl: TWinControl; out AZoomFactor:Double): Boolean; virtual;
 
     //inline handler
     class function InlineInsert(const AWinControl: TWinControl; ATextStart, ATextLength: Integer;
@@ -156,7 +156,7 @@ begin
 end;
 
 class function TWSCustomRichMemo.GetStyleRange(const AWinControl: TWinControl;
-  TextStart: Integer; var RangeStart, RangeLen: Integer): Boolean;
+  TextStart: Integer; out RangeStart, RangeLen: Integer): Boolean;
 begin
   RangeStart :=-1;
   RangeLen := -1;
@@ -190,7 +190,7 @@ end;
 
 class function TWSCustomRichMemo.GetParaAlignment(
   const AWinControl: TWinControl; TextStart: Integer;
-  var AAlign: TIntParaAlignment): Boolean;
+  out AAlign: TIntParaAlignment): Boolean;
 begin
   Result := false;
 end;
@@ -223,7 +223,7 @@ begin
 end;
 
 class function TWSCustomRichMemo.GetParaRange(const AWinControl: TWinControl;
-  TextStart: Integer; var rng: TParaRange): Boolean;
+  TextStart: Integer; out rng: TParaRange): Boolean;
 begin
   Result:=False;
 end;
@@ -385,7 +385,7 @@ begin
 
 end;
 
-class function TWSCustomRichMemo.GetZoomFactor(const AWinControl: TWinControl; var AZoomFactor: Double): Boolean;
+class function TWSCustomRichMemo.GetZoomFactor(const AWinControl: TWinControl; out AZoomFactor: Double): Boolean;
 begin
   Result:=false;
 end;

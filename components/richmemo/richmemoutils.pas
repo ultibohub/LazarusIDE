@@ -93,7 +93,7 @@ var
   p : TFontParams;
 begin
   if (rm = nil) then Exit;
-  InitFontParams(p);
+  p := Default(TFontParams);
   rm.SetRangeParams(ofs, len, [tmm_Styles], p, fs, []);
 end;
 
@@ -108,7 +108,7 @@ var
   p : TFontParams;
 begin
   if (rm = nil) then Exit;
-  InitFontParams(p);
+  p := Default(TFontParams);
   rm.SetRangeParams(ofs, len, [tmm_Styles], p, [], fs);
 end;
 
@@ -125,7 +125,6 @@ end;
 procedure InsertColorStyledText(const ARichMemo: TCustomRichMemo; const TextUTF8: String; AColor: TColor; AStyle: TFontStyles;
   InsPos : Integer = -1 );
 var
-  sel: Integer;
   ft : TFontParams;
 begin
   if InsPos<0 then InsPos:=UTF8Length(ARichMemo.Text);
@@ -138,7 +137,6 @@ end;
 procedure InsertStyledText(const ARichMemo: TCustomRichMemo; const TextUTF8: String; AStyle: TFontStyles;
   InsPos : Integer );
 var
-  sel: Integer;
   ft : TFontParams;
 begin
   if InsPos<0 then InsPos:=UTF8Length(ARichMemo.Text);
@@ -289,14 +287,12 @@ var
   ofs: integer;
   ln: integer;
   fnt: TFontParams;
-  copyParaParams: Boolean;
 begin
 
   i:=SrcStart;
   iend := SrcStart + SrcLen;
-  copyParaParams := false;
   Result.TotalLen := 0;
-  InitFontParams(fnt);
+  fnt := Default(TFontParams);
   while i < iend do begin
     ASrc.GetStyleRange(i, ofs, ln);
     if ofs + ln > iend then ln := iend - ofs;
@@ -326,8 +322,6 @@ var
   isSame : Boolean;
   copyBuf : boolean;
   res : TCopyResult;
-  _initDst : integer;
-  _initLen : integer;
 begin
   if (ASrc = nil) or (ADst = nil) then begin
     Result := 0;

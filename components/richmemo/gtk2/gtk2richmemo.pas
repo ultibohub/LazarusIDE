@@ -77,13 +77,13 @@ type
     class function GetStrings(const ACustomMemo: TCustomMemo): TStrings; override;
 
     class function GetStyleRange(const AWinControl: TWinControl; TextStart: Integer;
-      var RangeStart, RangeLen: Integer): Boolean; override;
+      out RangeStart, RangeLen: Integer): Boolean; override;
     class function GetTextAttributes(const AWinControl: TWinControl; TextStart: Integer;
       out Params: TIntFontParams): Boolean; override;
     class procedure SetTextAttributes(const AWinControl: TWinControl; TextStart, TextLen: Integer;
       const Params: TIntFontParams); override;
     class function GetParaAlignment(const AWinControl: TWinControl; TextStart: Integer;
-      var AAlign: TIntParaAlignment): Boolean; override;
+      out AAlign: TIntParaAlignment): Boolean; override;
     class procedure SetParaAlignment(const AWinControl: TWinControl; TextStart, TextLen: Integer;
       const AAlign: TIntParaAlignment); override;
 
@@ -100,7 +100,7 @@ type
     class function GetParaTabs(const AWinControl: TWinControl; TextStart: integer;
       out AStopList: TTabStopList): Boolean; override;
 
-    class function GetParaRange(const AWinControl: TWinControl; TextStart: Integer; var rng: TParaRange): Boolean; override;
+    class function GetParaRange(const AWinControl: TWinControl; TextStart: Integer; out rng: TParaRange): Boolean; override;
 
     class procedure SetTextUIParams(const AWinControl: TWinControl; TextStart, TextLen: Integer;
       const ui: TTextUIParam); override;
@@ -213,7 +213,7 @@ const
   ScreenDPI = 96; // todo: might change, should be received dynamically
   PageDPI   = 72; // not expected to be changed
 begin
-  InitFontParams(FontParams);
+  FontParams := Default(TIntFontParams);
 
   pf := textAttr.font;
   Result := Assigned(pf);
@@ -890,7 +890,7 @@ begin
 end;
 
 class function TGtk2WSCustomRichMemo.GetStyleRange(
-  const AWinControl: TWinControl; TextStart: Integer; var RangeStart,
+  const AWinControl: TWinControl; TextStart: Integer; out RangeStart,
   RangeLen: Integer): Boolean;
 var
   w : PGtkWidget;
@@ -976,7 +976,7 @@ var
   b    : PGtkTextBuffer;
   tag  : PGtkTextTag;
 begin
-  InitFontParams(fp);
+  fp := Default(TFontParams);
   GetWidgetBuffer(AWinControl, PGtkWidget(v), b);
 
   gtk_text_buffer_get_iter_at_offset(b, @iter, TextStart);
@@ -1041,7 +1041,7 @@ begin
 end;
 
 class function TGtk2WSCustomRichMemo.GetParaAlignment(
-  const AWinControl: TWinControl; TextStart: Integer; var AAlign: TIntParaAlignment
+  const AWinControl: TWinControl; TextStart: Integer; out AAlign: TIntParaAlignment
   ): Boolean;
 var
   attr       : PGtkTextAttributes;
@@ -1321,7 +1321,7 @@ begin
 end;
 
 class function TGtk2WSCustomRichMemo.GetParaRange(
-  const AWinControl: TWinControl; TextStart: Integer; var rng: TParaRange
+  const AWinControl: TWinControl; TextStart: Integer; out rng: TParaRange
   ): Boolean;
 var
   w : PGtkWidget;

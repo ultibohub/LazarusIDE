@@ -39,7 +39,7 @@ type
     class function CanPasteFromClipboard(const AWinControl: TWinControl): Boolean; override;
 
     class function GetParaAlignment(const AWinControl: TWinControl; TextStart: Integer;
-      var AAlign: TIntParaAlignment): Boolean; override;
+      out AAlign: TIntParaAlignment): Boolean; override;
     class procedure SetParaAlignment(const AWinControl: TWinControl; TextStart, TextLen: Integer;
       const AAlign: TIntParaAlignment); override;
     class function GetParaMetric(const AWinControl: TWinControl; TextStart: Integer;
@@ -55,7 +55,7 @@ type
     class function GetParaTabs(const AWinControl: TWinControl; TextStart: integer;
       out AStopList: TTabStopList): Boolean; override;
     class function GetParaRange(const AWinControl: TWinControl; TextStart: Integer;
-      var rng: TParaRange): Boolean; override;
+      out rng: TParaRange): Boolean; override;
 
     class function GetTextAttributes(const AWinControl: TWinControl; TextStart: Integer;
       out Params: TIntFontParams): Boolean; override;
@@ -74,7 +74,7 @@ type
     class function Search(const AWinControl: TWinControl; const ANiddle: string; const SearchOpts: TIntSearchOpt): Integer; override;
 
     class procedure SetZoomFactor(const AWinControl: TWinControl; AZoomFactor: Double); override;
-    class function GetZoomFactor(const AWinControl: TWinControl; var AZoomFactor: Double): Boolean; override;
+    class function GetZoomFactor(const AWinControl: TWinControl; out AZoomFactor: Double): Boolean; override;
 
     class procedure Redo(const AWinControl: TWinControl); override;
     class function GetCanRedo(const AWinControl: TWinControl): Boolean; override;
@@ -84,7 +84,7 @@ type
     class procedure SetTextAttributesInternal(const AWinControl: TWinControl; TextStart, TextLen: Integer;
       const AModifyMask: TTextModifyMask; const Params: TIntFontParams); override;
 
-    class function GetStyleRange(const AWinControl: TWinControl; TextStart: Integer; var RangeStart, RangeLen: Integer): Boolean; override;
+    class function GetStyleRange(const AWinControl: TWinControl; TextStart: Integer; out RangeStart, RangeLen: Integer): Boolean; override;
 
     class procedure SetTransparentBackground(const AWinControl: TWinControl;
       ATransparent: Boolean); override;
@@ -586,7 +586,7 @@ end;
 
 class function TQtWSCustomRichMemo.GetParaAlignment(
   const AWinControl: TWinControl; TextStart: Integer;
-  var AAlign: TIntParaAlignment): Boolean;
+  out AAlign: TIntParaAlignment): Boolean;
 var
   te: TQtTextEdit;
   w: QTextEditH;
@@ -877,7 +877,7 @@ begin
 end;
 
 class function TQtWSCustomRichMemo.GetParaRange(const AWinControl: TWinControl;
-  TextStart: Integer; var rng: TParaRange): Boolean;
+  TextStart: Integer; out rng: TParaRange): Boolean;
 var
   te: TQtTextEdit;
   w: QTextEditH;
@@ -917,7 +917,7 @@ var
   sz: Double;
   c: TColor;
 begin
-  InitFontParams(Params);
+  Params := Default(TIntFontParams);
   Result := GetEdit(AWinControl, 'GetTextAttributes', te, w);
   if not Result then
     exit;
@@ -1262,7 +1262,7 @@ begin
 end;
 
 class function TQtWSCustomRichMemo.GetZoomFactor(const AWinControl: TWinControl;
-  var AZoomFactor: Double): Boolean;
+  out AZoomFactor: Double): Boolean;
 var
   te: TQtTextEdit;
   w: QTextEditH;
@@ -1304,7 +1304,7 @@ begin
 end;
 
 class function TQtWSCustomRichMemo.GetStyleRange(
-  const AWinControl: TWinControl; TextStart: Integer; var RangeStart,
+  const AWinControl: TWinControl; TextStart: Integer; out RangeStart,
   RangeLen: Integer): Boolean;
 var
   te: TQtTextEdit;

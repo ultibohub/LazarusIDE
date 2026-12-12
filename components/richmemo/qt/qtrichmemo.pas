@@ -22,7 +22,7 @@ type
     class function CreateHandle(const AWinControl: TWinControl;
           const AParams: TCreateParams): HWND; override;
     class function GetParaAlignment(const AWinControl: TWinControl; TextStart: Integer;
-      var AAlign: TIntParaAlignment): Boolean; override;
+      out AAlign: TIntParaAlignment): Boolean; override;
     class procedure SetParaAlignment(const AWinControl: TWinControl; TextStart, TextLen: Integer;
       const AAlign: TIntParaAlignment); override;
     class function GetTextAttributes(const AWinControl: TWinControl; TextStart: Integer;
@@ -111,7 +111,7 @@ var
   ws : WideString;
   clr: TQColor;
 begin
-  InitFontParams(Params);
+  Params := Default(TIntFontParams);
   if not WSCheckHandleAllocated(AWinControl, 'GetTextAttributes') then begin
     Result:=false;
     Exit;
@@ -224,7 +224,7 @@ end;
 
 class function TQtWSCustomRichMemo.GetParaAlignment(
   const AWinControl: TWinControl; TextStart: Integer;
-  var AAlign: TIntParaAlignment): Boolean;
+  out AAlign: TIntParaAlignment): Boolean;
 var
   te : TQtTextEdit;
   al : QtAlignment;
