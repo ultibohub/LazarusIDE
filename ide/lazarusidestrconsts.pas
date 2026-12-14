@@ -567,11 +567,11 @@ resourcestring
   lisMenuUltiboWiki = 'Ultibo Wiki'; //Ultibo
   lisUltiboURL = 'https://ultibo.org/'; //Ultibo
   lisUltiboForumURL = 'https://ultibo.org/forum/index.php'; //Ultibo
-  lisUltiboWikiURL = 'https://ultibo.org/wiki/Main_Page'; //Ultibo
+  lisUltiboWikiURL = 'https://github.com/ultibohub/Core/wiki'; //Ultibo
 
   lisMenuOnlineHelp = 'Online Help';
   lisMenuReportingBug = 'Reporting a Bug';
-  lisReportingBugURL = 'http://wiki.lazarus.freepascal.org/How_do_I_create_a_bug_report';
+  lisReportingBugURL = 'https://wiki.freepascal.org/How_do_I_create_a_bug_report';
   lisKMContextSensitiveHelp = 'Context sensitive help';
   lisKMEditContextSensitiveHelp = 'Edit context sensitive help';
   lisMenuContextHelp = 'Context sensitive Help';
