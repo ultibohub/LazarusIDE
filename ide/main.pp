@@ -3247,6 +3247,7 @@ begin
 	itmHelpUltiboHelp.Command:=GetIdeCmdRegToolBtn(ecUltiboHelp); //Ultibo
 	itmHelpUltiboForum.Command:=GetIdeCmdRegToolBtn(ecUltiboForum); //Ultibo
 	itmHelpUltiboWiki.Command:=GetIdeCmdRegToolBtn(ecUltiboWiki); //Ultibo
+    itmHelpUltiboDocumentation.Command:=GetIdeCmdRegToolBtn(ecUltiboDocumentation); //Ultibo
   end;
 
   SourceEditorManager.SetupShortCuts;

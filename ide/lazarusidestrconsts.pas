@@ -565,9 +565,11 @@ resourcestring
   lisMenuUltiboHelp = 'Ultibo.org'; //Ultibo
   lisMenuUltiboForum = 'Ultibo Forum'; //Ultibo
   lisMenuUltiboWiki = 'Ultibo Wiki'; //Ultibo
+  lisMenuUltiboDocumentation = 'Ultibo Documentation'; //Ultibo
   lisUltiboURL = 'https://ultibo.org/'; //Ultibo
   lisUltiboForumURL = 'https://ultibo.org/forum/index.php'; //Ultibo
   lisUltiboWikiURL = 'https://github.com/ultibohub/Core/wiki'; //Ultibo
+  lisUltiboDocumentationURL = 'https://ultibo.org/documentation/core/'; //Ultibo
 
   lisMenuOnlineHelp = 'Online Help';
   lisMenuReportingBug = 'Reporting a Bug';

@@ -882,6 +882,7 @@ begin
     ecUltiboHelp              : Result:= lisMenuUltiboHelp; //Ultibo
     ecUltiboForum             : Result:= lisMenuUltiboForum; //Ultibo
     ecUltiboWiki              : Result:= lisMenuUltiboWiki; //Ultibo
+    ecUltiboDocumentation     : Result:= lisMenuUltiboDocumentation; //Ultibo
 
     // desginer
     ecDesignerCopy            : Result:= lisDsgCopyComponents;
@@ -1547,6 +1548,7 @@ begin
   ecUltiboHelp:          SetSingle(VK_UNKNOWN,[]); //Ultibo
   ecUltiboForum:         SetSingle(VK_UNKNOWN,[]); //Ultibo
   ecUltiboWiki:          SetSingle(VK_UNKNOWN,[]); //Ultibo
+  ecUltiboDocumentation: SetSingle(VK_UNKNOWN,[]); //Ultibo
 
   // designer
   ecDesignerCopy:        SetSingle(VK_C,[XCtrl],   VK_Insert,[XCtrl]);
@@ -2011,6 +2013,7 @@ begin
   ecUltiboHelp:          SetSingle(VK_UNKNOWN,[]); //Ultibo
   ecUltiboForum:         SetSingle(VK_UNKNOWN,[]); //Ultibo
   ecUltiboWiki:          SetSingle(VK_UNKNOWN,[]); //Ultibo
+  ecUltiboDocumentation: SetSingle(VK_UNKNOWN,[]); //Ultibo
 
   // designer
   ecDesignerCopy:        SetSingle(VK_C,[ssCtrl],    VK_Insert,[ssCtrl]);
@@ -2671,6 +2674,7 @@ begin
   ecUltiboHelp:          SetSingle(VK_UNKNOWN,[]); //Ultibo
   ecUltiboForum:         SetSingle(VK_UNKNOWN,[]); //Ultibo
   ecUltiboWiki:          SetSingle(VK_UNKNOWN,[]); //Ultibo
+  ecUltiboDocumentation: SetSingle(VK_UNKNOWN,[]); //Ultibo
 
   // designer
   ecDesignerCopy:        SetSingle(VK_C,[ssMeta]);
@@ -3449,6 +3453,7 @@ begin
   AddDefault(C, 'Ultibo.org', lisMenuUltiboHelp, ecUltiboHelp); //Ultibo
   AddDefault(C, 'Ultibo Forum', lisMenuUltiboForum, ecUltiboForum); //Ultibo
   AddDefault(C, 'Ultibo Wiki', lisMenuUltiboWiki, ecUltiboWiki); //Ultibo
+  AddDefault(C, 'Ultibo Documentation', lisMenuUltiboDocumentation, ecUltiboDocumentation); //Ultibo
 
   // designer  - without menu items in the IDE bar (at least not directly)
   C:=Categories[AddCategory('Designer',lisKeyCatDesigner,IDECmdScopeDesignerOnly)];

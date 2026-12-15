@@ -374,6 +374,7 @@ const
   ecUltiboHelp              = ecFirstLazarus + 950; //Ultibo
   ecUltiboForum             = ecFirstLazarus + 951; //Ultibo
   ecUltiboWiki              = ecFirstLazarus + 952; //Ultibo
+  ecUltiboDocumentation     = ecFirstLazarus + 953; //Ultibo
 
   // designer
   ecDesignerCopy            = ecFirstLazarus + 1000;
@@ -2030,7 +2031,7 @@ begin
 end;
 
 const
-  IDEEditorCommandStrs: array[0..342] of TIdentMapEntry = (
+  IDEEditorCommandStrs: array[0..343] of TIdentMapEntry = (
   // search
     (Value: ecFind;                                   Name: 'ecFind'),
     (Value: ecFindAgain;                              Name: 'ecFindAgain'),
@@ -2337,6 +2338,7 @@ const
     (Value: ecUltiboHelp;                             Name: 'ecUltiboHelp'), //Ultibo
     (Value: ecUltiboForum;                            Name: 'ecUltiboForum'), //Ultibo
     (Value: ecUltiboWiki;                             Name: 'ecUltiboWiki'), //Ultibo
+    (Value: ecUltiboDocumentation;                    Name: 'ecUltiboDocumentation'), //Ultibo
 
   // designer
     (Value: ecDesignerCopy;                           Name: 'ecDesignerCopy'),

@@ -1517,6 +1517,8 @@ begin
                    lisMenuUltiboForum, 'menu_ultibo_forum'); //Ultibo
     CreateMenuItem(ParentMI,itmHelpUltiboWiki,'itmHelpUltiboWiki',
                    lisMenuUltiboWiki, 'menu_ultibo_wiki'); //Ultibo
+    CreateMenuItem(ParentMI,itmHelpUltiboDocumentation,'itmHelpUltiboDocumentation',
+                   lisMenuUltiboDocumentation, 'menu_ultibo_documentation'); //Ultibo
 
     CreateMenuSeparatorSection(mnuHelp,itmOnlineHelps,'itmOnlineHelps');
     ParentMI:=itmOnlineHelps;

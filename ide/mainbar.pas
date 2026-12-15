@@ -381,6 +381,7 @@ type
         itmHelpUltiboHelp: TIDEMenuCommand; //Ultibo
         itmHelpUltiboForum: TIDEMenuCommand; //Ultibo
         itmHelpUltiboWiki: TIDEMenuCommand; //Ultibo
+        itmHelpUltiboDocumentation: TIDEMenuCommand; //Ultibo
       //itmOnlineHelps: TIDEMenuSection;
         itmHelpOnlineHelp: TIDEMenuCommand;
         itmHelpReportingBug: TIDEMenuCommand;
