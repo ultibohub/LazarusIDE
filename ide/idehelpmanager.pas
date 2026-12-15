@@ -177,6 +177,7 @@ type
     procedure mnuHelpUltiboHelpClicked(Sender: TObject); //Ultibo
     procedure mnuHelpUltiboForumClicked(Sender: TObject); //Ultibo
     procedure mnuHelpUltiboWikiClicked(Sender: TObject); //Ultibo
+    procedure mnuHelpUltiboDocumentationClicked(Sender: TObject); //Ultibo
     // fpdoc
     procedure mnuSearchInFPDocFilesClick(Sender: TObject);
     // messages
@@ -1101,6 +1102,11 @@ begin
   OpenURL(lisUltiboWikiURL);
 end;
 
+procedure TIDEHelpManager.mnuHelpUltiboDocumentationClicked(Sender: TObject); //Ultibo
+begin
+  OpenURL(lisUltiboDocumentationURL);
+end;
+
 procedure TIDEHelpManager.RegisterIDEHelpDatabases;
 
   procedure CreateMainIDEHelpDB;
@@ -1418,6 +1424,7 @@ begin
   MainIDEBar.itmHelpUltiboHelp.OnClick := @mnuHelpUltiboHelpClicked; //Ultibo
   MainIDEBar.itmHelpUltiboForum.OnClick := @mnuHelpUltiboForumClicked; //Ultibo
   MainIDEBar.itmHelpUltiboWiki.OnClick := @mnuHelpUltiboWikiClicked; //Ultibo
+  MainIDEBar.itmHelpUltiboDocumentation.OnClick := @mnuHelpUltiboDocumentationClicked; //Ultibo
 
   {$IFDEF EnableFPDocSearch}
   MainIDEBar.itmSearchInFPDocFiles.OnClick:=@mnuSearchInFPDocFilesClick;
