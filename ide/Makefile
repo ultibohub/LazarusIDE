@@ -4641,7 +4641,7 @@ cleanide:
 	-$(DEL) $(wildcard ../converter/*$(PPUEXT))
 	-$(DEL) $(wildcard ../doceditor/*$(OEXT))
 	-$(DEL) $(wildcard ../doceditor/*$(PPUEXT))
-cleanlaz: clean cleanide
+cleanlaz: cleanide
 	$(DELTREE) packages/ideconfig/lib/*
 	$(DELTREE) packages/idepackager/lib/*
 	$(DELTREE) packages/ideproject/lib/*
@@ -4650,5 +4650,5 @@ cleanlaz: clean cleanide
 	$(DELTREE) packages/idedebugger/lib/*
 	$(DELTREE) packages/idesynedit/lib/*
 	${DELTREE} ../units/*
-purge: cleanlaz
-distclean: cleanlaz
+purge: clean cleanlaz
+distclean: clean cleanlaz
