@@ -59,10 +59,12 @@ end;
 {$endif}
 
 procedure SetupCommandlineParametersWide;
+const
+  MaxLongPath = 32768; // 32767 characters + #0
 var
   ArgLen, Start, CmdLen, i, j: SizeInt;
   Quote   : Boolean;
-  Buf: array[0..259] of WChar;  // need MAX_PATH bytes, not 256!
+  Buf: array[0..MAX_PATH - 1] of WChar;
   PCmdLineW: PWideChar;
   CmdLineW: WideString;
 
@@ -77,13 +79,19 @@ begin
   { create commandline, it starts with the executed filename which is argv[0] }
   { Win32 passes the command NOT via the args, but via getmodulefilename}
   ArgsWCount := 0;
-  ArgLen := GetModuleFileNameW(0, @buf[0], sizeof(buf));
-
-  //writeln('ArgLen = ',Arglen);
-
-  buf[ArgLen] := #0; // be safe, no terminating 0 on XP
-  allocarg(0,arglen);
-  move(buf[0],ArgsW[0][1],arglen * SizeOf(WChar));
+  ArgLen := GetModuleFileNameW(0, @Buf[0], Length(Buf));
+  if ArgLen < Length(Buf) then
+  begin
+    AllocArg(0, ArgLen);
+    if ArgLen > 0 then
+      Move(Buf[0], ArgsW[0][1], ArgLen * SizeOf(WChar));
+  end
+  else
+  begin
+    AllocArg(0, MaxLongPath);
+    ArgLen := GetModuleFileNameW(0, @ArgsW[0][1], MaxLongPath);
+    SetLength(ArgsW[0], ArgLen);
+  end;
 
   //writeln('ArgsW[0] = ',ArgsW[0]);
 
@@ -211,7 +219,7 @@ begin
   end
   else
   begin
-    if (Param <= ArgsWCount) then
+    if (Param >= 0) and (Param <= ArgsWCount) then
       {$IFDEF ACP_RTL}
       Result := String(UnicodeString(ArgsW[Param]))
       {$ELSE}

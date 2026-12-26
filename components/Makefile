@@ -2138,6 +2138,8 @@ clean:
 	${DELTREE} wiki/lazwiki/lib/*
 	${DELTREE} lazmetafile/lib/*
 	${DELTREE} svgimage/lib/*
+	${DELTREE} richmemo/lib/*
+	${DELTREE} richmemo/ide/lib/*
 cleanall: clean
 distclean:
 	${DELTREE} lazutils/lib/*
@@ -2286,3 +2288,5 @@ distclean:
 	${DELTREE} wiki/lazwiki/lib/*
 	${DELTREE} lazmetafile/lib/*
 	${DELTREE} svgimage/lib/*
+	${DELTREE} richmemo/lib/*
+	${DELTREE} richmemo/ide/lib/*
