@@ -54,6 +54,7 @@ type
   TTestPascalParser = class(TCustomTestPascalParser)
   published
     procedure TestAtomRing;
+    procedure TestTruncatedSectionAtEOFNoLF;
     procedure TestIF_DIV;
 
     procedure TestRecord_ClassOperators;
@@ -97,6 +98,7 @@ type
     procedure TestBuildSubTreeForProcHead_GenericProc;
     procedure TestVarTypeSectionEndAtGenericProc;
     procedure TestVarWithClassOf;
+    procedure TestReadPriorAtom;
   end;
 
 procedure CheckNodeTree(Name: String; Tool: TCodeTool; Test: TTestCase; UnfinishedSource: boolean = False);
@@ -466,6 +468,52 @@ begin
       CheckIndexOf('10-Undo',R);
     end;
 
+    // 11. Empty state, pre-Clear stale-slot isolation, wrap-around & extreme bounds
+    R.Clear;
+    AssertTrue('11-Cleared ring is Empty',R.Empty);
+    CheckAtom('11-Empty GetAtomAt(0)',CleanAtomPosition,R.GetAtomAt(0));
+    CheckAtom('11-Empty GetAtomAt(-1)',CleanAtomPosition,R.GetAtomAt(-1));
+    CheckAtom('11-Empty GetAtomAt(1)',CleanAtomPosition,R.GetAtomAt(1));
+    CheckAtom('11-Empty GetAtomAt(Low(Integer))',CleanAtomPosition,R.GetAtomAt(Low(Integer)));
+    CheckAtom('11-Empty GetAtomAt(High(Integer))',CleanAtomPosition,R.GetAtomAt(High(Integer)));
+    R.ConsistencyCheck;
+
+    // Populate all 4 slots, Clear, then add 1 atom: GetAtomAt(-1) must not read stale slots
+    R.SrcLen:=200;
+    for i:=0 to 3 do
+      R.Add(AtomPosition(10+i*4,12+i*4,cafWord));
+    AssertFalse('12-Populated ring is not Empty',R.Empty);
+    R.Clear;
+    AssertTrue('12-Cleared ring is Empty',R.Empty);
+    P1:=AtomPosition(50,54,cafWord);
+    R.Add(P1);
+    AssertFalse('12-Single-item ring is not Empty',R.Empty);
+    CheckAtom('12-Single-item GetAtomAt(0)',P1,R.GetAtomAt(0));
+    CheckAtom('12-Single-item GetAtomAt(-1) clean',CleanAtomPosition,R.GetAtomAt(-1));
+    CheckAtom('12-Single-item GetAtomAt(1) clean',CleanAtomPosition,R.GetAtomAt(1));
+    R.ConsistencyCheck;
+
+    // Full wrap-around (Size = 4, 6 items -> retains items 3..6): GetAtomAt(-4) must not wrap onto FCur
+    R.Clear;
+    for i:=1 to 6 do
+      R.Add(AtomPosition(i*10,i*10+3,cafWord));
+    CheckAtom('13-Wrapped GetAtomAt(0)',AtomPosition(60,63,cafWord),R.GetAtomAt(0));
+    CheckAtom('13-Wrapped GetAtomAt(-3)',AtomPosition(30,33,cafWord),R.GetAtomAt(-3));
+    CheckAtom('13-Wrapped GetAtomAt(-4) out of bounds',CleanAtomPosition,R.GetAtomAt(-4));
+    CheckAtom('13-Wrapped GetAtomAt(1) out of bounds',CleanAtomPosition,R.GetAtomAt(1));
+    R.ConsistencyCheck;
+
+    // AddReverse wrap-around bounds
+    R.Clear;
+    for i:=6 downto 1 do
+      R.AddReverse(AtomPosition(i*10,i*10+3,cafWord));
+    AssertFalse('14-AddReverse non-empty',R.Empty);
+    CheckAtom('14-AddReverse GetAtomAt(0)',AtomPosition(10,13,cafWord),R.GetAtomAt(0));
+    CheckAtom('14-AddReverse GetAtomAt(-1) out of bounds',CleanAtomPosition,R.GetAtomAt(-1));
+    CheckAtom('14-AddReverse GetAtomAt(3)',AtomPosition(40,43,cafWord),R.GetAtomAt(3));
+    CheckAtom('14-AddReverse GetAtomAt(4) out of bounds',CleanAtomPosition,R.GetAtomAt(4));
+    R.ConsistencyCheck;
+
     FreeAndNil(R);
   finally
     if R<>nil then begin
@@ -473,6 +521,63 @@ begin
       R.Free;
     end;
   end;
+end;
+
+procedure TTestPascalParser.TestTruncatedSectionAtEOFNoLF;
+
+  procedure CheckEOFTokenHistory(const Title, SrcText: string);
+  var
+    Tool: TCodeTool;
+  begin
+    Code.Source:=SrcText;
+    DoParseModule(Code,Tool);
+
+    // Pre-populate ring slots with atoms so stale slots exist after MoveCursorToCleanPos
+    Tool.MoveCursorToCleanPos(1);
+    repeat
+      Tool.ReadNextAtom;
+    until Tool.CurPos.StartPos>Tool.SrcLen;
+
+    // Reset cursor and read 1 atom: LastAtomIs(1, ...) must not see stale pre-Clear slots
+    Tool.MoveCursorToCleanPos(1);
+    Tool.ReadNextAtom;
+    AssertEquals(Title+' first atom','unit',Tool.GetAtom);
+    AssertFalse(Title+' LastAtomIs(1) after 1 atom',Tool.LastAtomIs(1,'.'));
+    AssertFalse(Title+' LastUpAtomIs(1) after 1 atom',Tool.LastUpAtomIs(1,'END'));
+
+    // Advance to '.' and read past EOF twice: must push at most one EOF sentinel
+    repeat
+      Tool.ReadNextAtom;
+    until Tool.GetAtom='.';
+    Tool.ReadNextAtom;
+    Tool.LastAtoms.ConsistencyCheck;
+    Tool.ReadNextAtom;
+    Tool.LastAtoms.ConsistencyCheck;
+    AssertTrue(Title+' LastAtomIs(1, dot) at EOF',Tool.LastAtomIs(1,'.'));
+    Tool.UndoReadNextAtom;
+    AssertEquals(Title+' UndoReadNextAtom restores dot','.',Tool.GetAtom);
+  end;
+
+  procedure CheckTruncatedSection(const SectionKeyword: string);
+  begin
+    // Source intentionally has NO trailing newline after the section keyword:
+    // previously ReadNextAtom skipped pushing the EOF sentinel because LastAtoms.Empty
+    // was inverted, causing UndoReadNextAtom to step back to 'interface' and loop forever.
+    Code.Source:='unit test1;'+LineEnding
+      +'interface'+LineEnding
+      +SectionKeyword;
+    CheckParseError(CodeXYPosition(length(SectionKeyword),3,Code),
+      'End of source not found.');
+  end;
+
+begin
+  CheckEOFTokenHistory('NoTrailingLF','unit u; interface implementation end.');
+  CheckEOFTokenHistory('WithTrailingLF','unit u; interface implementation end.'#10);
+
+  CheckTruncatedSection('const');
+  CheckTruncatedSection('type');
+  CheckTruncatedSection('var');
+  CheckTruncatedSection('resourcestring');
 end;
 
 procedure TTestPascalParser.TestIF_DIV;
@@ -1526,6 +1631,140 @@ begin
   'end.'
   ]);
   ParseModule;
+end;
+
+procedure TTestPascalParser.TestReadPriorAtom;
+var
+  Tool: TCodeTool;
+  ForwardAtoms: array of TAtomPosition;
+  AtomCount, i, OrigRootStartPos: Integer;
+  Expected: TAtomPosition;
+  AtomText: String;
+
+  procedure CheckSnippetFirstAtom(const Snippet, ExpectedText: string;
+    ExpectedFlag: TCommonAtomFlag);
+  var
+    SubTool: TCodeTool;
+  begin
+    FCode.Source := Snippet;
+    CodeToolBoss.Explore(FCode, SubTool, False);
+    AssertNotNull('SubTool for snippet: ' + Snippet, SubTool);
+    SubTool.CurNode := nil;
+    SubTool.MoveCursorToCleanPos(Length(ExpectedText) + 1);
+    SubTool.ReadPriorAtom;
+    AssertEquals('Snippet [' + Snippet + '] StartPos', 1, SubTool.CurPos.StartPos);
+    AssertEquals('Snippet [' + Snippet + '] EndPos', Length(ExpectedText) + 1, SubTool.CurPos.EndPos);
+    AssertEquals('Snippet [' + Snippet + '] Atom', ExpectedText, SubTool.GetAtom);
+    AssertEquals('Snippet [' + Snippet + '] Flag',
+      CommonAtomFlagNames[ExpectedFlag], CommonAtomFlagNames[SubTool.CurPos.Flag]);
+  end;
+
+begin
+  Add([
+    'program TestPrior;',
+    '{$mode objfpc}{$H+}',
+    '{$modeswitch underscoreisseparator}',
+    'type',
+    '  TRange = 0..255;',
+    '  TRec = record',
+    '    e: Integer;',
+    '    e2: Integer;',
+    '  end;',
+    'const',
+    '  F1 = 0.5;',
+    '  F2 = 1.25;',
+    '  F3 = 1e-5;',
+    '  F4 = 1e+5;',
+    '  F5 = 1e-10;',
+    '  F6 = 12.5e-5;',
+    '  F7 = 1.25e+03;',
+    '  F8 = 1_000;',
+    '  F9 = 1_0.3_4E-5_6;',
+    '  F10 = 1_0.3_4E+5_6;',
+    '  H1 = $1A2F;',
+    '  H2 = $DEAD;',
+    '  B1 = %1010;',
+    '  O1 = &077;',
+    '  C1 = #10;',
+    '  C2 = #$0A;',
+    '  S1 = ''hi''#13#10;',
+    '  S2 = ''hi''#$0D#$0A;',
+    '  S3 = `multi`;',
+    'var',
+    '  Foo1, A_B_, _Lead, &end, &type, &var1: Integer;',
+    '  Rec1: TRec;',
+    '  P: Pointer;',
+    'begin',
+    '  Foo1 := 1 + 2;',
+    '  &end := Rec1.e + Rec1.e2;',
+    '  &var1 := &type;',
+    '  P := @Foo1;',
+    '  P := @&end;',
+    'end.'
+  ]);
+  DoParseModule(Code, Tool);
+  AssertNotNull('Tool parsed', Tool);
+  AssertNotNull('Tree.Root', Tool.Tree.Root);
+
+  // Collect all atoms forward
+  AtomCount := 0;
+  ForwardAtoms := nil;
+  Tool.MoveCursorToCleanPos(1);
+  repeat
+    Tool.ReadNextAtom;
+    if Tool.CurPos.StartPos > Tool.SrcLen then
+      Break;
+    if AtomCount = Length(ForwardAtoms) then
+      SetLength(ForwardAtoms, AtomCount * 2 + 32);
+    ForwardAtoms[AtomCount] := Tool.CurPos;
+    Inc(AtomCount);
+  until False;
+  AssertTrue('Collected atoms', AtomCount > 50);
+
+  // 1) Continuous backward scan from EOF with CurNode = nil (used not to crash on floats/exponents)
+  Tool.CurNode := nil;
+  Tool.MoveCursorToCleanPos(Tool.SrcLen + 1);
+  for i := AtomCount - 1 downto 0 do
+  begin
+    Expected := ForwardAtoms[i];
+    AtomText := Tool.GetAtom(Expected);
+    Tool.ReadPriorAtom;
+    AssertEquals('Backward[' + IntToStr(i) + ' "' + AtomText + '"] StartPos',
+      Expected.StartPos, Tool.CurPos.StartPos);
+    AssertEquals('Backward[' + IntToStr(i) + ' "' + AtomText + '"] EndPos',
+      Expected.EndPos, Tool.CurPos.EndPos);
+    if Tool.CurPos.Flag <> cafOtherOperator then
+      AssertEquals('Backward[' + IntToStr(i) + ' "' + AtomText + '"] Flag',
+        CommonAtomFlagNames[Expected.Flag], CommonAtomFlagNames[Tool.CurPos.Flag]);
+  end;
+
+  // 2) Fresh random-access backward read at every atom with CurNode <> nil (must not mutate CurNode.StartPos)
+  Tool.CurNode := Tool.Tree.Root;
+  OrigRootStartPos := Tool.Tree.Root.StartPos;
+  for i := AtomCount - 1 downto 0 do
+  begin
+    Expected := ForwardAtoms[i];
+    AtomText := Tool.GetAtom(Expected);
+    Tool.MoveCursorToCleanPos(Expected.EndPos);
+    Tool.ReadPriorAtom;
+    AssertEquals('NodeStartPos preserved at [' + AtomText + ']',
+      OrigRootStartPos, Tool.Tree.Root.StartPos);
+    AssertEquals('RandomPrior[' + IntToStr(i) + ' "' + AtomText + '"] StartPos',
+      Expected.StartPos, Tool.CurPos.StartPos);
+    AssertEquals('RandomPrior[' + IntToStr(i) + ' "' + AtomText + '"] EndPos',
+      Expected.EndPos, Tool.CurPos.EndPos);
+    if Tool.CurPos.Flag <> cafOtherOperator then
+      AssertEquals('RandomPrior[' + IntToStr(i) + ' "' + AtomText + '"] Flag',
+        CommonAtomFlagNames[Expected.Flag], CommonAtomFlagNames[Tool.CurPos.Flag]);
+  end;
+
+  // 3) Edge cases at byte 1 and incomplete live-edit literals
+  CheckSnippetFirstAtom('end.', 'end', cafEnd);
+  CheckSnippetFirstAtom('&end;', '&end', cafWord);
+  CheckSnippetFirstAtom('Foo1;', 'Foo1', cafWord);
+  CheckSnippetFirstAtom('1.25;', '1.25', cafNone);
+  CheckSnippetFirstAtom('1.5e', '1.5e', cafNone);
+  CheckSnippetFirstAtom('''', '''', cafNone);
 end;
 
 initialization

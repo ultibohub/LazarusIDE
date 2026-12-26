@@ -3640,7 +3640,18 @@ procedure TLazIntfImage.SetRawImage(const ARawImage: TRawImage; ADataOwner: Bool
 var
   Desc: TRawImageDescription absolute ARawImage.Description;
 begin
-  if FRawImage.IsEqual(ARawImage) then Exit;
+  if FRawImage.IsEqual(ARawImage) then
+  begin
+    // Same content: the current data stays. A copy handed over to be owned
+    // would never be freed otherwise.
+    if ADataOwner then
+    begin
+      if ARawImage.Data <> FRawImage.Data then FreeMem(ARawImage.Data);
+      if ARawImage.Mask <> FRawImage.Mask then FreeMem(ARawImage.Mask);
+      if ARawImage.Palette <> FRawImage.Palette then FreeMem(ARawImage.Palette);
+    end;
+    Exit;
+  end;
 
   BeginUpdate;
   try
@@ -4035,16 +4046,21 @@ var
 
   function ReadNumber(var ReadPos: integer;
     ExceptionOnNotFound: Boolean): integer;
+  var
+    Digit: Integer;
   begin
     // skip spaces
-    while IsSpaceChar[Src[ReadPos]] do inc(ReadPos);
+    while (ReadPos<=SrcLen) and IsSpaceChar[Src[ReadPos]] do inc(ReadPos);
     // read number
     Result:=0;
-    if IsNumberChar[Src[ReadPos]] then begin
+    if (ReadPos<=SrcLen) and IsNumberChar[Src[ReadPos]] then begin
       repeat
-        Result:=Result*10+ord(Src[ReadPos])-Ord('0');
+        Digit:=ord(Src[ReadPos])-Ord('0');
+        if Result>(High(Integer)-Digit) div 10 then
+          RaiseXPMReadError('number overflow',ReadPos);
+        Result:=Result*10+Digit;
         inc(ReadPos);
-      until not IsNumberChar[Src[ReadPos]];
+      until (ReadPos>SrcLen) or not IsNumberChar[Src[ReadPos]];
     end else if ExceptionOnNotFound then
       RaiseXPMReadError('number expected',ReadPos);
   end;
@@ -4060,6 +4076,10 @@ var
     FCharsPerPixel:=ReadNumber(FirstLine.StartPos,true);
     fXHot:=ReadNumber(FirstLine.StartPos,false);
     fYHot:=ReadNumber(FirstLine.StartPos,fXHot<>0);
+    if (FColorCount<1) or (FColorCount>SrcLen) then
+      RaiseXPMReadError('invalid color count',FirstLine.StartPos);
+    if (FCharsPerPixel<1) or (FCharsPerPixel>SrcLen) then
+      RaiseXPMReadError('invalid chars per pixel',FirstLine.StartPos);
     //DebugLn('ReadHeader A Width=',FWidth,' Height=',FHeight,' ColorCount=',FColorCount,' CharsPerPixel=',FCharsPerPixel);
     // ToDo: parse XPMExt tag
   end;
@@ -4192,13 +4212,19 @@ var
       DbgS(AColor.Green),',',
       DbgS(AColor.Blue),',',
       DbgS(AColor.Alpha));}
-    New(NewEntry);
-    NewEntry^.Color:=AColor;
     // add entry to Array Tree
     if FPixelToColorTree=nil then
       FPixelToColorTree:=TArrayNodesTree.Create;
     for i:=0 to FCharsPerPixel-1 do
       IntArray[i]:=ord(Src[PixelStart+i]);
+    NewEntry:=PXPMPixelToColorEntry(
+      FPixelToColorTree.FindData(IntArray,FCharsPerPixel));
+    if NewEntry<>nil then begin
+      NewEntry^.Color:=AColor;
+      exit;
+    end;
+    New(NewEntry);
+    NewEntry^.Color:=AColor;
     FPixelToColorTree.SetNode(IntArray,FCharsPerPixel,NewEntry);
     //if FPixelToColorTree.FindData(IntArray,FCharsPerPixel)<>NewEntry then RaiseGDBException('');
   end;
@@ -4216,17 +4242,21 @@ var
     for i:=1 to FColorCount do begin
       ReadNextLine(Line,true);
       ReadPos:=Line.StartPos;
+      if Line.EndPos-Line.StartPos<FCharsPerPixel then
+        RaiseXPMReadError('palette line too short',ReadPos);
       // read pixel string
       PixelStart:=ReadPos;
       inc(ReadPos,FCharsPerPixel);
       // skip spaces
-      while IsSpaceChar[Src[ReadPos]] do inc(ReadPos);
+      while (ReadPos<Line.EndPos) and IsSpaceChar[Src[ReadPos]] do inc(ReadPos);
       // read 'c' (sometimes the 'c' is an 's')
-      if not (Src[ReadPos] in ['c','s']) then
+      if (ReadPos>=Line.EndPos) or not (Src[ReadPos] in ['c','s']) then
         RaiseXPMReadError('"c" expected',ReadPos);
       inc(ReadPos);
       // skip spaces
-      while IsSpaceChar[Src[ReadPos]] do inc(ReadPos);
+      while (ReadPos<Line.EndPos) and IsSpaceChar[Src[ReadPos]] do inc(ReadPos);
+      if ReadPos>=Line.EndPos then
+        RaiseXPMReadError('color expected',ReadPos);
       // read color string
       ColorStart:=ReadPos;
       if Src[ReadPos]='#' then begin
@@ -4269,8 +4299,10 @@ var
         Exit;
       ReadNextLine(Line,true);
       ReadPos:=Line.StartPos;
-      if Line.EndPos-Line.StartPos<FCharsPerPixel*FWidth then
+      if Int64(FCharsPerPixel)*Int64(FWidth)>Line.EndPos-Line.StartPos then
         RaiseXPMReadError('line too short',ReadPos);
+      if FPixelToColorTree=nil then
+        RaiseXPMReadError('no color table',ReadPos);
       for x:=0 to FWidth-1 do
       begin
         //DebugLn('ReadPixels x=',dbgs(x),' y=',dbgs(y),' color="',DbgStr(copy(Src,ReadPos,FCharsPerPixel)),'"');
@@ -5224,12 +5256,19 @@ end;
 { TLazReaderDIB }
 
 procedure TLazReaderDIB.InitLineBuf;
+var
+  RowSize: Int64;
 begin
   FreeLineBuf;
 
   if Info.BitCount < 8
-  then FReadSize := ((Info.BitCount * Info.Width + 31) shr 5) shl 2
-  else FReadSize := (((Info.BitCount shr 3) * Info.Width + 3) shr 2) shl 2;
+  then RowSize := ((Int64(Info.BitCount) * Int64(Info.Width) + 31) shr 5) shl 2
+  else RowSize := (((Int64(Info.BitCount shr 3) * Int64(Info.Width)) + 3) shr 2) shl 2;
+
+  if (RowSize < 0) or (RowSize > High(Integer) - 3)
+  then raise FPImageException.CreateFmt('Bitmap row size out of range: %d', [RowSize]);
+
+  FReadSize := Integer(RowSize);
 
   // allocate 3 bytes more so we can always use a cardinal to read (in case of bitfields)
   GetMem(FLineBuf, FReadSize+3);
@@ -5252,20 +5291,24 @@ procedure TLazReaderDIB.ReadScanLine(Row: Integer);
     Head: array[0..1] of Byte;
     Value, NibbleCount, ByteCount: Byte;
     WriteNibble: Boolean;       // Set when only lower nibble needs to be written
-    BufPtr, DstPtr: PByte;
+    BufPtr, DstPtr, EndPtr: PByte;
     Buf: array[0..127] of Byte; // temp buffer to read nibbles
   begin
     DstPtr := @LineBuf[0];
+    EndPtr := DstPtr + ReadSize;
     WriteNibble := False;
     while True do
     begin
-      TheStream.Read(Head[0], 2);
+      if TheStream.Read(Head[0], 2) <> 2 then
+        break;
       NibbleCount := Head[0];
 
       if NibbleCount > 0 then
       begin
         if WriteNibble
         then begin
+          if DstPtr >= EndPtr then
+            raise FPImageException.Create('RLE4 data exceeds scanline buffer');
           // low nibble needs to be written
           // swap pixels so that they are in order after this nibble
           Value := (Head[1] shl 4) or (Head[1] shr 4);
@@ -5278,7 +5321,10 @@ procedure TLazReaderDIB.ReadScanLine(Row: Integer);
           Value := Head[1];
         end;
         ByteCount := (NibbleCount + 1) div 2;
-        FillChar(DstPtr^, ByteCount , Value);
+        if ByteCount > EndPtr - DstPtr then
+          raise FPImageException.Create('RLE4 data exceeds scanline buffer');
+        if ByteCount > 0 then
+          FillChar(DstPtr^, ByteCount , Value);
         // if we have written an odd number of nibbles we still have to write one
         WriteNibble := NibbleCount and 1 = 1;
         Inc(DstPtr, ByteCount);
@@ -5295,10 +5341,15 @@ procedure TLazReaderDIB.ReadScanLine(Row: Integer);
 
           if WriteNibble
           then begin
+            if ((NibbleCount div 2) + 1) > EndPtr - DstPtr then
+              raise FPImageException.Create('RLE4 data exceeds scanline buffer');
             // we cannot read directly into destination, so use temp buf
-            TheStream.Read(Buf[0], ByteCount);
+            if TheStream.Read(Buf[0], ByteCount) <> ByteCount then
+              raise FPImageException.Create('Unexpected end of RLE4 stream');
             BufPtr := @Buf[0];
             repeat
+              if DstPtr >= EndPtr then
+                raise FPImageException.Create('RLE4 data exceeds scanline buffer');
               DstPtr^ := (DstPtr^ and $F0) or (BufPtr^ shr 4);
               Inc(DstPtr);
               Dec(NibbleCount);
@@ -5308,13 +5359,18 @@ procedure TLazReaderDIB.ReadScanLine(Row: Integer);
                 WriteNibble := False;
                 Break;
               end;
+              if DstPtr >= EndPtr then
+                raise FPImageException.Create('RLE4 data exceeds scanline buffer');
               DstPtr^ := (BufPtr^ shl 4);
               Inc(BufPtr);
               Dec(NibbleCount);
             until NibbleCount = 0;
           end
           else begin
-            TheStream.Read(DstPtr^, ByteCount);
+            if ByteCount > EndPtr - DstPtr then
+              raise FPImageException.Create('RLE4 data exceeds scanline buffer');
+            if TheStream.Read(DstPtr^, ByteCount) <> ByteCount then
+              raise FPImageException.Create('Unexpected end of RLE4 stream');
             // if we have written an odd number of nibbles we still have to write one
             WriteNibble := NibbleCount and 1 = 1;
             Inc(DstPtr, ByteCount);
@@ -5335,15 +5391,19 @@ procedure TLazReaderDIB.ReadScanLine(Row: Integer);
   var
     Head: array[0..1] of Byte;
     Value, Count: Byte;
-    DstPtr: PByte;
+    DstPtr, EndPtr: PByte;
   begin
     DstPtr := @LineBuf[0];
+    EndPtr := DstPtr + ReadSize;
     while True do
     begin
-      TheStream.Read(Head[0], 2);
+      if TheStream.Read(Head[0], 2) <> 2 then
+        break;
       Count := Head[0];
       if Count > 0
       then begin
+        if Count > EndPtr - DstPtr then
+          raise FPImageException.Create('RLE8 data exceeds scanline buffer');
         Value := Head[1];
         FillChar(DstPtr^, Count, Value);
       end
@@ -5353,7 +5413,10 @@ procedure TLazReaderDIB.ReadScanLine(Row: Integer);
           0, 1: break;       // End of scanline or end of bitmap
           2: raise FPImageException.Create('RLE code #2 is not supported');
         else
-          TheStream.Read(DstPtr^, Count);
+          if Count > EndPtr - DstPtr then
+            raise FPImageException.Create('RLE8 data exceeds scanline buffer');
+          if TheStream.Read(DstPtr^, Count) <> Count then
+            raise FPImageException.Create('Unexpected end of RLE8 stream');
           // keep stream at word boundary
           if Count and 1 = 1
           then TheStream.Seek(1, soCurrent);
@@ -5383,46 +5446,31 @@ begin
 end;
 
 function TLazReaderDIB.BitfieldsToFPColor(const AColor: Cardinal): TFPcolor;
-var
-  V: Word;
-begin
-  //--- red ---
-  V := ((AColor and Info.PixelMasks.R) shl (32 - Info.MaskShift.R - Info.MaskSize.R)) shr 16;
-  Result.Red := V;
-  repeat
-    V := V shr Info.MaskSize.R;
-    Result.Red := Result.Red or V;
-  until V = 0;
 
-  //--- green ---
-  V := ((AColor and Info.PixelMasks.G) shl (32 - Info.MaskShift.G - Info.MaskSize.G)) shr 16;
-  Result.Green := V;
-  repeat
-    V := V shr Info.MaskSize.G;
-    Result.Green := Result.Green or V;
-  until V = 0;
-
-  //--- blue ---
-  V := ((AColor and Info.PixelMasks.B) shl (32 - Info.MaskShift.B - Info.MaskSize.B)) shr 16;
-  Result.Blue := V;
-  repeat
-    V := V shr Info.MaskSize.B;
-    Result.Blue := Result.Blue or V;
-  until V = 0;
-
-  //--- alpha ---
-  if Info.MaskSize.A = 0
-  then begin
-    Result.Alpha := AlphaOpaque;
-  end
-  else begin
-    V := ((AColor and Info.PixelMasks.A) shl (32 - Info.MaskShift.A - Info.MaskSize.A)) shr 16;
-    Result.Alpha := V;
-    repeat
-      V := V shr Info.MaskSize.A;
-      Result.Alpha := Result.Alpha or V;
-    until V = 0;
+  function ScaleChannel(AMask: LongWord; AShift, ASize: Byte): Word;
+  var
+    V: Word;
+  begin
+    if (AMask = 0) or (ASize = 0) or (AShift + ASize > 32) then
+      Exit(0);
+    V := ((AColor and AMask) shl (32 - AShift - ASize)) shr 16;
+    Result := V;
+    // Skip replication loop for ASize >= 16: all 16 bits are already populated,
+    // and ASize = 32 (mask $FFFFFFFF) wraps `shr 32` to `shr 0` on x86/x86_64.
+    if ASize < 16 then
+      repeat
+        V := V shr ASize;
+        Result := Result or V;
+      until V = 0;
   end;
+
+begin
+  Result.Red   := ScaleChannel(Info.PixelMasks.R, Info.MaskShift.R, Info.MaskSize.R);
+  Result.Green := ScaleChannel(Info.PixelMasks.G, Info.MaskShift.G, Info.MaskSize.G);
+  Result.Blue  := ScaleChannel(Info.PixelMasks.B, Info.MaskShift.B, Info.MaskSize.B);
+  if Info.MaskSize.A = 0
+  then Result.Alpha := AlphaOpaque
+  else Result.Alpha := ScaleChannel(Info.PixelMasks.A, Info.MaskShift.A, Info.MaskSize.A);
 end;
 
 function TLazReaderDIB.RGBToFPColor(const AColor: TColorRGB): TFPcolor;
@@ -5728,14 +5776,14 @@ const
     until AShift + ASize >= 32;
   end;
 
-  procedure ReadPalette(APaletteIsOS2: Boolean);
+  procedure ReadPalette(APaletteIsOS2: Boolean; APaletteCount: LongWord);
   var
     ColorSize: Byte;
     C: TColorRGBA;
-    n, len, maxlen: Integer;
+    n, readLimit, readDone, maxlen: Integer;
   begin
     SetLength(FPalette, 0);
-    if Info.PaletteCount = 0 then Exit;
+    if APaletteCount = 0 then Exit;
 
     if APaletteIsOS2
     then ColorSize := 3
@@ -5745,37 +5793,49 @@ const
     then begin
       // Bitmaps can have a color table stored in the palette entries,
       // skip them, since we don't use it
-      TheStream.Seek(Info.PaletteCount * ColorSize, soCurrent);
+      TheStream.Seek(Int64(APaletteCount) * ColorSize, soCurrent);
       Exit;
     end;
 
     maxlen := 1 shl Info.BitCount;
-    if Info.PaletteCount <= maxlen
-    then len := maxlen
-    else len := Info.PaletteCount; // more colors ???
+    SetLength(FPalette, maxlen);
 
-    SetLength(FPalette, len);
+    if APaletteCount <= LongWord(maxlen)
+    then readLimit := Integer(APaletteCount)
+    else readLimit := maxlen;
 
-    for n := 0 to Info.PaletteCount - 1 do
+    C := Default(TColorRGBA);
+    readDone := 0;
+    for n := 0 to readLimit - 1 do
     begin
-      TheStream.Read(C, ColorSize);
+      if TheStream.Read(C, ColorSize) <> ColorSize then Break;
       C.A := $FF; //palette has no alpha
       FPalette[n] := RGBToFPColor(C);
+      Inc(readDone);
     end;
 
     // fill remaining with black color, so we don't have to check for out of index values
-    for n := Info.PaletteCount to maxlen - 1 do
+    for n := readDone to maxlen - 1 do
       FPalette[n] := colBlack;
+
+    if (readDone = maxlen) and (APaletteCount > LongWord(maxlen)) then
+      TheStream.Seek((Int64(APaletteCount) - maxlen) * ColorSize, soCurrent);
   end;
 
 var
   BIH: TBitmapInfoHeader;
   BCH: TBitmapCoreHeader;
   H: Integer;
+  PalCount: LongWord;
   StreamStart: Int64;
 begin
+  BIH := Default(TBitmapInfoHeader);
+  BCH := Default(TBitmapCoreHeader);
+  FillChar(FDibInfo.PixelMasks, SizeOf(FDibInfo.PixelMasks), 0);
+  PalCount := 0;
   StreamStart := theStream.Position;
-  TheStream.Read(BIH.biSize,SizeOf(BIH.biSize));
+  if TheStream.Read(BIH.biSize, SizeOf(BIH.biSize)) <> SizeOf(BIH.biSize)
+  then raise FPImageException.Create('Truncated bitmap header size');
   {$IFDEF FPC_BIG_ENDIAN}
   BIH.biSize := LEtoN(BIH.biSize);
   {$ENDIF}
@@ -5783,7 +5843,8 @@ begin
   if BIH.biSize = 12
   then begin
     // OS2 V1 header
-    TheStream.Read(BCH.bcWidth, BIH.biSize - SizeOf(BIH.biSize));
+    if TheStream.Read(BCH.bcWidth, BIH.biSize - SizeOf(BIH.biSize)) <> LongInt(BIH.biSize - SizeOf(BIH.biSize))
+    then raise FPImageException.Create('Truncated OS2 bitmap header');
 
     FDibInfo.Width := LEtoN(BCH.bcWidth);
     FDibInfo.Height := LEtoN(BCH.bcHeight);
@@ -5792,15 +5853,21 @@ begin
     FDibInfo.UpsideDown := True;
 
     if FDibInfo.BitCount > 8
-    then FDibInfo.PaletteCount := 0
-    else FDibInfo.PaletteCount := 1 shl FDibInfo.BitCount;
+    then PalCount := 0
+    else PalCount := 1 shl FDibInfo.BitCount;
+    FDibInfo.PaletteCount := Word(PalCount);
   end
   else begin
     // Windows Vx header or OSX V2, all start with BitmapInfoHeader
-    TheStream.Read(BIH.biWidth, SizeOf(BIH) - SizeOf(BIH.biSize));
+    if (BIH.biSize < SizeOf(BIH)) or (Int64(BIH.biSize) > TheStream.Size - StreamStart)
+    then raise FPImageException.CreateFmt('Invalid bitmap header size: %d', [BIH.biSize]);
+    if TheStream.Read(BIH.biWidth, SizeOf(BIH) - SizeOf(BIH.biSize)) <> SizeOf(BIH) - SizeOf(BIH.biSize)
+    then raise FPImageException.Create('Truncated bitmap info header');
 
     FDibInfo.Width := LEtoN(BIH.biWidth);
     H := LEtoN(BIH.biHeight);
+    if H = Low(LongInt)
+    then raise FPImageException.Create('Invalid bitmap height');
     // by default bitmaps are stored upside down
     if H >= 0
     then begin
@@ -5833,10 +5900,13 @@ begin
     if not (FDibInfo.Encoding in [lrdeRGB, lrdeRLE, lrdeBitfield])
     then raise FPImageException.CreateFmt(SUnsupportedCompression, [SEncoding[FDibInfo.Encoding]]);
 
-    FDibInfo.PaletteCount := LEtoN(BIH.biClrUsed);
-    if  (FDibInfo.PaletteCount = 0)
+    PalCount := LEtoN(BIH.biClrUsed);
+    if  (PalCount = 0)
     and (FDibInfo.BitCount <= 8)
-    then FDibInfo.PaletteCount := 1 shl FDibInfo.BitCount;
+    then PalCount := 1 shl FDibInfo.BitCount;
+    if PalCount > High(Word)
+    then FDibInfo.PaletteCount := High(Word)
+    else FDibInfo.PaletteCount := Word(PalCount);
   end;
 
   if not ValidCompression
@@ -5845,7 +5915,8 @@ begin
   if BIH.biSize >= 108
   then begin
     // at least a V4 header -> has alpha mask, which is always valid (read other masks too)
-    TheStream.Read(FDibInfo.PixelMasks, 4 * SizeOf(FDibInfo.PixelMasks.R));
+    if TheStream.Read(FDibInfo.PixelMasks, 4 * SizeOf(FDibInfo.PixelMasks.R)) <> 4 * SizeOf(FDibInfo.PixelMasks.R)
+    then raise FPImageException.Create('Truncated bitmap V4/V5 pixel masks');
     GetMaskShiftSize(FDibInfo.PixelMasks.A, FDibInfo.MaskShift.A, FDibInfo.MaskSize.A);
   end
   else begin
@@ -5872,7 +5943,8 @@ begin
     if BIH.biSize < 108
     then begin
       // not read yet
-      TheStream.Read(FDibInfo.PixelMasks, 3 * SizeOf(FDibInfo.PixelMasks.R));
+      if TheStream.Read(FDibInfo.PixelMasks, 3 * SizeOf(FDibInfo.PixelMasks.R)) <> 3 * SizeOf(FDibInfo.PixelMasks.R)
+      then raise FPImageException.Create('Truncated bitmap pixel masks');
       // check if added mask is valid
       if (Info.PixelMasks.R or Info.PixelMasks.G or Info.PixelMasks.B) and Info.PixelMasks.A <> 0
       then begin
@@ -5890,7 +5962,7 @@ begin
   end
   else begin
     TheStream.Seek(StreamStart + BIH.biSize, soBeginning);
-    ReadPalette(BIH.biSize = 12);
+    ReadPalette(BIH.biSize = 12, PalCount);
   end;
 
   if Info.MaskSize.A <> 0 {Info.BitCount = 32}
@@ -6447,8 +6519,12 @@ var
 begin
   FImage := TheImage as TLazIntfImage;
 
-  Stream.Read(Element, SizeOf(Element));
+  if Stream.Read(Element, SizeOf(Element)) <> SizeOf(Element) then
+    raise FPImageException.Create('Truncated ICNS element header');
   Element.elementSize := BEtoN(Element.elementSize);
+  if (LongWord(Element.elementSize) < SizeOf(Element)) or
+     (Int64(LongWord(Element.elementSize) - SizeOf(Element)) > Stream.Size - Stream.Position) then
+    raise FPImageException.Create('Invalid ICNS element size');
   FIconType := GetIcnsIconType(Element.elementType);
   FIconInfo := icnsIconTypeInfo[FIconType];
   IsMask := FIconType in icnsMaskTypes;
@@ -6476,7 +6552,8 @@ begin
 
   GetMem(FData, FDataSize);
   try
-    Stream.Read(FData^, FDataSize);
+    if (FDataSize > 0) and (Stream.Read(FData^, FDataSize) <> FDataSize) then
+      raise FPImageException.Create('Truncated ICNS element data');
     if FIconType in icnsWithAlpha then
       DoReadJpeg2000
     else
@@ -6541,6 +6618,8 @@ var
   shift: byte;
   b: PByte;
 begin
+  if FDataSize < FCalcSize then
+    raise FPImageException.Create('Truncated ICNS raw element data');
   // only 4 and 8 are stored as raw image format
   case FIconInfo.Depth of
     4 :
@@ -6581,65 +6660,80 @@ var
   PixelCount, j, l: Integer;
   RepeatValue: DWord;
   SourcePtr: PByte;
+  SourceEnd: PByte;
   DestPtr: PDWord;
+  DestEnd: PDWord;
 begin
   // only 24 bit RGB is RLE encoded the same way as TIFF or TGA RLE
   // data is encoded channel by channel:
   // high bit = 0 => length = low 0..6 bits + 1; read length times next value
   // high bit = 1 => length = value - 125      ; read one value and repeat length times
 
-  ADecompData := AllocMem(FCalcSize);
-  DestPtr := ADecompData;
-
   if FIconType = iitThumbnail32BitData
-  then SourcePtr := @FData[4]
+  then begin
+    if FDataSize < 4 then
+      raise FPImageException.Create('Truncated ICNS thumbnail RLE header');
+    SourcePtr := @FData[4];
+  end
   else SourcePtr := FData;
 
+  SourceEnd := FData + FDataSize;
   PixelCount := FIconInfo.Height * FIconInfo.Width;
+  ADecompData := AllocMem(FCalcSize);
+  try
+    DestEnd := ADecompData + PixelCount;
 
-  for Component := 0 to 2 do
-  begin
-    DestPtr := ADecompData;
-    Shift := (2 - Component) * 8;
-    while DestPtr - ADecompData < PixelCount do
+    for Component := 0 to 2 do
     begin
-      l := SourcePtr^;
-      inc(SourcePtr);
-      if (l and $80) = 0 then // high bit = 0
+      DestPtr := ADecompData;
+      Shift := (2 - Component) * 8;
+      while DestPtr < DestEnd do
       begin
-        for j := 0 to l do
-        begin
-          DestPtr^ := DestPtr^ or (DWord(SourcePtr^) shl Shift);
-          inc(SourcePtr);
-          inc(DestPtr);
-        end;
-      end
-      else
-      begin                   // high bit = 1
-        l := l - 126;
-        RepeatValue := DWord(SourcePtr^) shl Shift;
+        if SourcePtr >= SourceEnd then
+          raise FPImageException.Create('Truncated ICNS RLE stream');
+        l := SourcePtr^;
         inc(SourcePtr);
-        for j := 0 to l do
+        if (l and $80) = 0 then // high bit = 0
         begin
-          DestPtr^ := DestPtr^ or RepeatValue;
-          inc(DestPtr);
+          if (SourceEnd - SourcePtr < l + 1) or (DestEnd - DestPtr < l + 1) then
+            raise FPImageException.Create('ICNS RLE literal run out of bounds');
+          for j := 0 to l do
+          begin
+            DestPtr^ := DestPtr^ or (DWord(SourcePtr^) shl Shift);
+            inc(SourcePtr);
+            inc(DestPtr);
+          end;
+        end
+        else
+        begin                   // high bit = 1
+          l := l - 126;
+          if (SourcePtr >= SourceEnd) or (DestEnd - DestPtr < l + 1) then
+            raise FPImageException.Create('ICNS RLE repeat run out of bounds');
+          RepeatValue := DWord(SourcePtr^) shl Shift;
+          inc(SourcePtr);
+          for j := 0 to l do
+          begin
+            DestPtr^ := DestPtr^ or RepeatValue;
+            inc(DestPtr);
+          end;
         end;
       end;
     end;
-  end;
 
-  ARGBAData := PRGBAQuad(ADecompData);
-  for l := 0 to FIconInfo.Height - 1 do
-    for j := 0 to FIconInfo.Width - 1 do
-    begin
-      FImage.Colors[j, l] :=
-        FPColor(ARGBAData^.Red shl 8 or ARGBAData^.Red,
-                ARGBAData^.Green shl 8 or ARGBAData^.Green,
-                ARGBAData^.Blue shl 8 or ARGBAData^.Blue,
-                alphaOpaque);
-      inc(ARGBAData);
-    end;
-  FreeMem(ADecompData);
+    ARGBAData := PRGBAQuad(ADecompData);
+    for l := 0 to FIconInfo.Height - 1 do
+      for j := 0 to FIconInfo.Width - 1 do
+      begin
+        FImage.Colors[j, l] :=
+          FPColor(ARGBAData^.Red shl 8 or ARGBAData^.Red,
+                  ARGBAData^.Green shl 8 or ARGBAData^.Green,
+                  ARGBAData^.Blue shl 8 or ARGBAData^.Blue,
+                  alphaOpaque);
+        inc(ARGBAData);
+      end;
+  finally
+    FreeMem(ADecompData);
+  end;
 end;
 
 procedure TLazReaderIcnsPart.DoReadJpeg2000;
@@ -6653,6 +6747,8 @@ var
   shift: byte;
   b: PByte;
 begin
+  if FDataSize < FCalcSize then
+    raise FPImageException.Create('Truncated ICNS mask element data');
   case FIconInfo.Depth of
     1:
       begin

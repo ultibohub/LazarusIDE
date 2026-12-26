@@ -105,6 +105,7 @@ type
     FOnLinkOpen: TSynPluginExternalLinkOnLinkOpen;
     FPatterns: TSynPluginExternalLinkPatterns;
     FOnIsInFolder: TSynPluginExternalLinkIsInFolder;
+    FStripTrailingChars: String;
     // FPOObservedChanged: MouseActions changed
     procedure FPOObservedChanged(ASender : TObject; Operation : TFPObservedOperation; Data : Pointer);
     function GetCurrentLinkText: string;
@@ -141,6 +142,7 @@ type
     property MarkupInfo : TLazEditHighlighterAttributesModifier read FMarkupInfo write SetMarkupInfo;
     property MouseActions: TSynPluginExternalLinkMouseActions read FMouseActions;
     property OnLinkOpen: TSynPluginExternalLinkOnLinkOpen read FOnLinkOpen write FOnLinkOpen;
+    property StripTrailingChars: String read FStripTrailingChars write FStripTrailingChars;
   end;
 
 
@@ -200,6 +202,30 @@ end;
 procedure Register;
 begin
   RegisterMouseCmdNameAndOptProcs(@MouseCommandName, @MouseCommandConfigName);
+end;
+
+function IsOwnBracket(const ALink: string): boolean;
+// True if ALink ends with a ")" or "]" that closes one opened inside ALink
+var
+  Open, Close: char;
+  i, Depth: integer;
+begin
+  Result := False;
+  if ALink = '' then
+    exit;
+  Close := ALink[Length(ALink)];
+  case Close of
+    ')': Open := '(';
+    ']': Open := '[';
+    else exit;
+  end;
+  Depth := 0;
+  for i := 1 to Length(ALink) do
+    if ALink[i] = Open then
+      Inc(Depth)
+    else if ALink[i] = Close then
+      Dec(Depth);
+  Result := Depth >= 0;
 end;
 
 function StartBy(aText: pchar; aStartBy: string): boolean;
@@ -307,7 +333,7 @@ procedure TSynPluginExternalLink.DoSearchLinkInfo(ASender: TObject; ALogXY: TLog
 const
   MAX_LINK_LEN = 300;
 var
-  aLinkStart, aLinkLength: integer;
+  aLinkStart, tmpLinkStart, aLinkLength: integer;
   Len: integer;
   Ch, ChPrefix: pchar;
   Index: integer;
@@ -324,6 +350,7 @@ begin
   Len := Length(Line);
   PosX := ALogXY.X;
   aLinkStart := 0;
+  tmpLinkStart := 0;
   aLinkLength := 0;
   if (Len < 4) or (PosX > Len) or (PosX < 1) then
     Exit;
@@ -332,8 +359,13 @@ begin
   if Lim < 1 then
     Lim := 1;
   Ch := @Line[PosX];
-
   while (aLinkStart = 0) and (Index >= Lim) do begin
+    // Don't start mid-word
+    if (Index > 1) and (ch[-1] in ['a'..'z', 'A'..'Z', '0'..'9',  '_']) then begin
+      Dec(Index);
+      Dec(Ch);
+      continue;
+    end;
     // http://  https:// file://  www.
     if (Ch^ = 'h') or (Ch^ = 'H') then
     begin
@@ -368,9 +400,22 @@ begin
         end
       end;
     end;
+    if (aLinkStart > 0) and (tmpLinkStart = 0) and (Index > 1) and not (ch[-1] in [' ', #9])
+    then begin
+      // "https" can occur inside a link. Search for an earlier start
+      tmpLinkStart := aLinkStart;
+      aLinkStart := 0;
+    end;
     Dec(Index);
     Dec(Ch);
   end;
+  if (aLinkStart = 0) and (tmpLinkStart > 0) then begin
+    aLinkStart := tmpLinkStart;
+    Index := tmpLinkStart - 1;
+    Ch := @Line[tmpLinkStart];
+    dec(Ch);
+  end;
+
   if aLinkStart > 0 then begin
     if (Index >= 1) and ((Ch^ = '"') or (Ch^ = '''')) then
       EndChars := Ch^ + #9#0
@@ -388,6 +433,15 @@ begin
       Inc(Index);
       Inc(aLinkLength);
     end;
+    // A dot, comma or bracket that ends the sentence is not part of the link:
+    // "See http://example.org/a.html, for details". A closing bracket stays
+    // when the link has its own opening one, e.g. ".../Pascal_(language)".
+    if EndChars[1] = ' ' then
+      while (aLinkLength > 0) and
+            (pos(Line[aLinkStart + aLinkLength - 1], StripTrailingChars) > 0) and
+            not IsOwnBracket(Copy(Line, aLinkStart, aLinkLength))
+      do
+        Dec(aLinkLength);
   end;
   if (aLinkStart = 0) or (PosX > aLinkStart + aLinkLength) then
     FindPatternLink(Line, PosX, aLinkStart, aLinkLength, PatternUrl);

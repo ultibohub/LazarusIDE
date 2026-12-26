@@ -358,7 +358,6 @@ type
     procedure MeasureItem(Index: Integer; var TheHeight: Integer); virtual;
     class function GetControlClassDefaultSize: TSize; override;
     procedure LMChanged(var Msg); message LM_CHANGED;
-    procedure CMWantSpecialKey(var Message: TCMWantSpecialKey); message CM_WANTSPECIALKEY;
     procedure Change; virtual;
     procedure Select; virtual;
     procedure DropDown; virtual;
@@ -854,7 +853,6 @@ type
     procedure RealSetText(const AValue: TCaption); override;
     procedure KeyUpAfterInterface(var Key: Word; Shift: TShiftState); override;
     procedure WMChar(var Message: TLMChar); message LM_CHAR;
-    procedure CMWantSpecialKey(var Message: TCMWantSpecialKey); message CM_WANTSPECIALKEY;
     procedure WndProc(var Message: TLMessage); override;
     procedure ShouldAutoAdjust(var AWidth, AHeight: Boolean); override;
     procedure WMSetFocus(var Message: TLMSetFocus); message LM_SETFOCUS;

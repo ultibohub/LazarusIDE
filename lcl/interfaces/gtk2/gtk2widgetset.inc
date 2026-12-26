@@ -1990,7 +1990,6 @@ begin
   if FMenuWidget = AValue then
     Exit;
   FMenuWidget := AValue;
-  {$IFDEF HASX}
   if IsWayland then
   begin
     if (FMenuWidget = nil) and (FComboPopupWidget = nil) then
@@ -1998,7 +1997,6 @@ begin
     else
       StartPopupFocusTimer;
   end;
-  {$ENDIF}
 end;
 
 procedure TGtk2WidgetSet.SetComboPopupWidget(const AValue: PGtkWidget);
@@ -2006,7 +2004,6 @@ begin
   if FComboPopupWidget = AValue then
     Exit;
   FComboPopupWidget := AValue;
-  {$IFDEF HASX}
   if IsWayland then
   begin
     if (FMenuWidget = nil) and (FComboPopupWidget = nil) then
@@ -2014,7 +2011,6 @@ begin
     else
       StartPopupFocusTimer;
   end;
-  {$ENDIF}
 end;
 
 {$ifdef Unix}
@@ -2923,6 +2919,10 @@ begin
   end;
 end;
 
+{$IFDEF HASX}
+function gtkFocusIsInApp: Boolean; forward;
+{$ENDIF}
+
 procedure TGtk2WidgetSet.SetAppActive(const AValue: Boolean);
 begin
   if AValue <> FAppActive then
@@ -2941,15 +2941,8 @@ begin
       // it when the application loses focus on Wayland/XWayland, so it stays
       // above the window the user switched to. (#42800)
       {$IFDEF HASX}
-      if IsWayland then
-      begin
-        if FComboPopupWidget <> nil then
-          gtk_combo_box_popdown(PGtkComboBox(FComboPopupWidget));
-        if (FMenuWidget <> nil) and GTK_IS_MENU(FMenuWidget) then
-          // gtk_menu_popdown hides the menu but does not emit "deactivate",
-          // so the LCL popup loop would keep running.
-          gtk_menu_shell_deactivate(PGtkMenuShell(FMenuWidget));
-      end;
+      if IsWayland and not gtkFocusIsInApp then
+        ClosePopups;
       {$ENDIF}
       Application.IntfAppDeactivate;
       AppRemoveStayOnTopFlags(False);
@@ -3049,14 +3042,15 @@ var
 begin
   Result := True; // keep polling while the drop-down is open
   WS := TGtk2WidgetSet(WidgetSet);
-  if {$IFDEF HASX} gtkFocusIsInApp or {$ENDIF}
-    ((WS.ComboPopupWidget = nil) and (WS.MenuWidget = nil)) then
-      Exit;
-  if WS.ComboPopupWidget <> nil then
-    gtk_combo_box_popdown(PGtkComboBox(WS.ComboPopupWidget));
-  if (WS.MenuWidget <> nil) and GTK_IS_MENU(WS.MenuWidget) then
-    gtk_menu_shell_deactivate(PGtkMenuShell(WS.MenuWidget));
-  WS.AppActive := False;
+  if (WS.ComboPopupWidget = nil) and (WS.MenuWidget = nil) then
+    Exit;
+  {$IFDEF HASX}
+  if WS.IsWayland and not gtkFocusIsInApp then
+  begin
+    WS.ClosePopups;
+    WS.AppActive := False;
+  end;
+  {$ENDIF}
 end;
 
 function gtkAppFocusTimer({%H-}Data: gPointer):gBoolean; cdecl;
@@ -3097,6 +3091,28 @@ begin
     Exit;
   gtk_timeout_remove(FPopupFocusTimer);
   FPopupFocusTimer := 0;
+end;
+
+procedure TGtk2WidgetSet.ClosePopups(AForm: TCustomForm);
+var
+  WInfo: PWidgetInfo;
+begin
+  if ComboPopupWidget <> nil then
+  begin
+    WInfo := GetWidgetInfo(ComboPopupWidget);
+    if (WInfo = nil) or (WInfo^.LCLObject = nil) or not (WInfo^.LCLObject is TControl) or
+       (AForm = nil) or (GetParentForm(TControl(WInfo^.LCLObject)) = AForm) then
+      gtk_combo_box_popdown(PGtkComboBox(ComboPopupWidget));
+  end;
+  if (MenuWidget <> nil) and GTK_IS_MENU(MenuWidget) then
+  begin
+    WInfo := GetWidgetInfo(MenuWidget);
+    if (WInfo = nil) or (WInfo^.LCLObject = nil) or not (WInfo^.LCLObject is TComponent) or
+       (AForm = nil) or (TComponent(WInfo^.LCLObject).Owner = AForm) then
+      // gtk_menu_popdown hides the menu but does not emit "deactivate",
+      // so the LCL popup loop would keep running. (#42838)
+      gtk_menu_shell_deactivate(PGtkMenuShell(MenuWidget));
+  end;
 end;
 
 procedure TGtk2WidgetSet.InitStockItems;
@@ -4943,11 +4959,6 @@ begin
        end;
     end;
   end;
-end;
-
-function TGtk2WidgetSet.IsWayland: boolean;
-begin
-  Result := FIsWayland;
 end;
 
 function TGtk2WidgetSet.X11GetActiveWindow: HWND;

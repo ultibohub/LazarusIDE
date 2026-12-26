@@ -884,8 +884,8 @@ begin
   while Count > 0 do
   begin
     Dec(Count);
-    DX := P^.X + DevCtx.fncOrigin.x;
-    DY := P^.Y + DevCtx.fncOrigin.y;
+    DX := P^.X * DevCtx.CanvasScaleFactor + DevCtx.fncOrigin.x;
+    DY := P^.Y * DevCtx.CanvasScaleFactor + DevCtx.fncOrigin.y;
     cairo_device_to_user(cr, @dx, @dy);
     P^.X := DevCtx.DToLX(Round(DX));
     P^.Y := DevCtx.DToLY(Round(DY));
@@ -3587,16 +3587,6 @@ begin
 end;
 
 function TGtk3WidgetSet.GetTextMetrics(DC: HDC; var TM: TTextMetric): Boolean;
-const
-  TestString: array[boolean] of string = (
-    // single byte char font
-    '{ABCDEFGHIJKLMNOPQRSTUVWXYZXYZabcdefghijklmnopqrstuvwxyz|_}',
-    // double byte char font
-    #0'{'#0'A'#0'B'#0'C'#0'D'#0'E'#0'F'#0'G'#0'H'#0'I'#0'J'#0'K'#0'L'#0'M'#0'N'
-    +#0'O'#0'P'#0'Q'#0'R'#0'S'#0'T'#0'U'#0'V'#0'W'#0'X'#0'Y'#0'Z'#0'X'#0'Y'#0'Z'
-    +#0'a'#0'b'#0'c'#0'd'#0'e'#0'f'#0'g'#0'h'#0'i'#0'j'#0'k'#0'l'#0'm'#0'n'#0'o'
-    +#0'p'#0'q'#0'r'#0's'#0't'#0'u'#0'v'#0'w'#0'x'#0'y'#0'z'#0'|'#0'_'#0'}'
-    );
 var
   AFont: TGtk3Font;
   APangoMetrics: PPangoFontMetrics;
@@ -3604,16 +3594,18 @@ var
   APangoWeight: TPangoWeight;
   lineH: Integer;
   AFontOpts: Pcairo_font_options_t;
+  IsVectorSurface: Boolean;
 begin
   Result := False;
   if IsValidDC(DC) then
   begin
-    //TODO add metrics to cache of font, so if we have valid metrics just return.
-    //or create metrics when font is created (like qt uses)
     AFont := TGtk3DeviceContext(DC).CurrentFont;
-    if cairo_surface_get_type(cairo_get_target(TGtk3DeviceContext(DC).pcr)) in
+    IsVectorSurface := cairo_surface_get_type(cairo_get_target(TGtk3DeviceContext(DC).pcr)) in
        [CAIRO_SURFACE_TYPE_PDF, CAIRO_SURFACE_TYPE_PS, CAIRO_SURFACE_TYPE_SVG,
-      CAIRO_SURFACE_TYPE_SCRIPT] then
+      CAIRO_SURFACE_TYPE_SCRIPT];
+    if not IsVectorSurface and AFont.GetCachedTextMetric(TM) then
+      exit(True);
+    if IsVectorSurface then
     begin
       AFontOpts := cairo_font_options_create;
       cairo_font_options_set_hint_style(AFontOpts, CAIRO_HINT_STYLE_NONE);
@@ -3638,13 +3630,6 @@ begin
     TM.tmDescent := PANGO_PIXELS(APangoMetrics^.get_descent);
 
     TM.tmHeight := TM.tmAscent + TM.tmDescent;
-
-    pango_layout_set_text(AFont.Layout, PChar(TestString[True]),
-                          length(PChar(TestString[True])));
-    pango_layout_get_extents(AFont.Layout, nil, @aRect);
-
-    // lBearing := 0; // PANGO_LBEARING(aRect) div PANGO_SCALE;
-    // rBearing := 0; // PANGO_RBEARING(aRect) div PANGO_SCALE;
 
     pango_layout_set_text(AFont.Layout, 'M', 1);
     pango_layout_get_pixel_size(AFont.Layout, @aRect.width, @aRect.height);
@@ -3681,6 +3666,8 @@ begin
     // TM.tmUnderlined :=
     // TM.tmStruckOut :=
     pango_font_metrics_unref(APangoMetrics);
+    if not IsVectorSurface then
+      AFont.SetCachedTextMetric(TM);
     Result := True;
   end;
 end;
@@ -4056,8 +4043,8 @@ begin
     DX := DevCtx.LToDX(P^.X);
     DY := DevCtx.LToDY(P^.Y);
     cairo_user_to_device(cr, @dx, @dy);
-    P^.X := Round(DX) - DevCtx.fncOrigin.x;
-    P^.Y := Round(DY) - DevCtx.fncOrigin.y;
+    P^.X := Round((Round(DX) - DevCtx.fncOrigin.x) / DevCtx.CanvasScaleFactor);
+    P^.Y := Round((Round(DY) - DevCtx.fncOrigin.y) / DevCtx.CanvasScaleFactor);
     Inc(P);
   end;
   Result := True;
@@ -4275,10 +4262,8 @@ begin
       TGtk3Widget(AMsg.Handle).PostMessages.Remove(user_data);
       TGtk3Widget(AMsg.Handle).DeliverMessage(AMessage);
     end;
-    g_idle_remove_by_data(user_data);
     Freemem(user_data);
     user_data := nil;
-    Result := True;
   end;
 end;
 
@@ -4784,7 +4769,7 @@ begin
     if Result <> 0 then
     begin
       ReleaseCapture;
-      if IsValidHandle(Result) then
+      if IsValidHandle(Result) and Assigned(TGtk3Widget(Result).LCLObject) then
       begin
         FillChar(Message{%H-}, SizeOf(Message), 0);
         Message.msg := LM_CAPTURECHANGED;
@@ -5884,6 +5869,7 @@ var
   ASrcSurface: Pcairo_surface_t;
   ATempSurface: Pcairo_surface_t;
   ATempCr: Pcairo_t;
+  SrcDevOffX, SrcDevOffY: Double;
 begin
   Result := False;
 
@@ -5908,7 +5894,11 @@ begin
 
   ASrcSurface := SrcContext.CairoSurface;
   ATempSurface := nil;
-  if (SrcDC = DestDC) and Assigned(ASrcSurface) and
+  SrcDevOffX := 0;
+  SrcDevOffY := 0;
+  if Assigned(ASrcSurface) then
+    cairo_surface_get_device_offset(ASrcSurface, @SrcDevOffX, @SrcDevOffY);
+  if ((SrcDC = DestDC) or (SrcDevOffX <> 0) or (SrcDevOffY <> 0)) and Assigned(ASrcSurface) and
      (cairo_surface_get_type(ASrcSurface) = CAIRO_SURFACE_TYPE_IMAGE) then
   begin
     SrcW := ASrcRect.Right - ASrcRect.Left;
@@ -5920,6 +5910,7 @@ begin
     end;
     ATempSurface := cairo_surface_create_similar(SrcContext.CairoSurface,
       CAIRO_CONTENT_COLOR_ALPHA, SrcW, SrcH);
+    cairo_surface_set_device_offset(ATempSurface, 0, 0);
     ATempCr := cairo_create(ATempSurface);
     cairo_set_operator(ATempCr, CAIRO_OPERATOR_SOURCE);
     cairo_set_source_surface(ATempCr, SrcContext.CairoSurface, -ASrcRect.Left, -ASrcRect.Top);

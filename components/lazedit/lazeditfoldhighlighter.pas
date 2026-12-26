@@ -582,11 +582,19 @@ begin
   debugln(['TLazEditNestedFoldsList.SetLine ', AValue, ' from previous ', FLine]);
   {$EndIf}
 
-  // might be able to re-use old data
-  FPreviousCount := FCount;
-  FPreviousEvaluationIndex := FEvaluationIndex;
-  FPreviousNestInfo := FNestInfo;
-  FPreviousLine := FLine;
+  if (FoldGroup = 0) and (HighLighter.FoldGroupCount > 1) and
+     (AValue < FLine)
+  then begin
+    // folds may overlap - can't use cache when going backwards
+    ClearPreviousCache;
+  end
+  else begin
+    // might be able to re-use old data
+    FPreviousCount := FCount;
+    FPreviousEvaluationIndex := FEvaluationIndex;
+    FPreviousNestInfo := FNestInfo;
+    FPreviousLine := FLine;
+  end;
   FNestInfo := nil;
   FOnLineNestInfo := nil;
 
@@ -673,47 +681,83 @@ end;
 function TLazEditNestedFoldsList.GetNodeEndLine(Index: Integer): Integer;
 var
   nd: TLazEditFoldNodeInfo;
-  lvl, i, CurIdx, minlvl, grp, cnt: Integer;
+  NestedIdx, NestedEndLineIdx, NestedEndLineMinLvl, grp, cnt, lvl, lvl2: Integer;
 begin
   if (Index < 0) or (Index >= Count) then
     exit(-1);
 
-  nd := HLNode[Index]; // make sure the list/array is initialzied
-  grp := nd.FoldGroup;
-  CurIdx := Index;
-  cnt := Count;
-  while CurIdx < cnt do begin
-    nd := HLNode[CurIdx];
-    if nd.FoldGroup = grp then begin
-      if CurIdx >= FCount then
-        Result := FOnLineNestInfo[CurIdx - FCount].EndLineIdx
-      else
-        Result := FNestInfo[CurIdx].EndLineIdx;
-      if Result > 0 then
-        break;
-    end;
-    inc(CurIdx);
+  if Index >= FCount then begin
+    InitOpeningOnLine;
+    Result := FOnLineNestInfo[Index - FCount].EndLineIdx;
+  end
+  else begin
+    InitLineInfoForIndex(Index);
+    Result := FNestInfo[Index].EndLineIdx;
   end;
-  {$IfDef DebugTLazSynEditNestedFoldsList}
-  debugln(['TLazEditNestedFoldsList.GetNodeEndLine  for ', Index, '    from curidx ',CurIdx, '   of cnt ', Count, '  / ', FCount ]);
-  {$EndIf}
-
-  if CurIdx = Index then
+  if Result > 0 then // Idx=0 is a line. But only multi-line nodes are handled, so EndLineIdx > 0
     exit;
 
-  minlvl:= MaxInt;
-  if CurIdx < cnt then begin
-    i := Result;
-    minlvl := HighLighter.FoldBlockMinLevel(Result, nd.FoldGroup, FoldFlags);
-  end
-  else if CurIdx - 1 >= FCount then
-    i := FLine + 1
-  else
-    i := FLine;
+  NestedEndLineIdx := 0;
 
-  while CurIdx > Index do begin
-    dec(CurIdx);
-    nd := HLNode[CurIdx];
+  { Find the first nested node (same group) that has a known EndLineIdx }
+  nd := HLNode[Index]; // make sure the list/array is initialzied
+  grp := nd.FoldGroup;
+  if Index < FCount then begin
+    if sfbIncludeDisabled in FoldFlags then
+      lvl := nd.NestLvlStart
+    else
+      lvl := nd.FoldLvlStart;
+  end
+  else
+    lvl := -1; // not applicable
+
+  NestedEndLineIdx := 0;
+  cnt := Count;
+  NestedIdx := Index+1;
+  while NestedIdx < cnt do begin
+    nd := HLNode[NestedIdx];
+    if nd.FoldGroup = grp then begin
+      if sfbIncludeDisabled in FoldFlags then
+        lvl2 := nd.NestLvlStart
+      else
+        lvl2 := nd.FoldLvlStart;
+      if lvl2 = lvl then begin
+        assert(NestedIdx >= FCount, 'TLazEditNestedFoldsList.GetNodeEndLine: NestedIdx >= FCount');
+        assert(nd.LineIndex = FLine, 'TLazEditNestedFoldsList.GetNodeEndLine: nd.LineIndex = FLine');
+        // the closing node must have been on FLine, since we have a new opening node at the same level
+        Result := nd.LineIndex;
+        assert(Result > 0, 'TLazEditNestedFoldsList.GetNodeEndLine: Result > 0');
+        FNestInfo[Index].EndLineIdx := Result;
+        exit;
+      end;
+
+      if NestedIdx >= FCount then
+        NestedEndLineIdx := FOnLineNestInfo[NestedIdx - FCount].EndLineIdx
+      else
+        NestedEndLineIdx := FNestInfo[NestedIdx].EndLineIdx;
+      if NestedEndLineIdx > 0 then begin
+        NestedEndLineMinLvl := HighLighter.FoldBlockMinLevel(NestedEndLineIdx, nd.FoldGroup, FoldFlags);
+        Result := NestedEndLineIdx; // node may end on the same line
+        break;
+      end;
+    end;
+    inc(NestedIdx);
+  end;
+  {$IfDef DebugTLazSynEditNestedFoldsList}
+  debugln(['TLazEditNestedFoldsList.GetNodeEndLine  for ', Index, '    from NestedIdx ',NestedIdx, '   of cnt ', Count, '  / ', FCount ]);
+  {$EndIf}
+
+  if NestedEndLineIdx = 0 then begin
+    NestedEndLineMinLvl:= MaxInt; // MaxInt => Result will be set below
+    NestedEndLineIdx := FLine;
+    if Index < FCount then
+      dec(NestedEndLineIdx);
+  end;
+
+  { Find end lines for EACH/ALL the nested nodes (of the same group) }
+  while NestedIdx > Index do begin
+    dec(NestedIdx);
+    nd := HLNode[NestedIdx];
     if nd.FoldGroup <> grp then
       continue;
 
@@ -722,22 +766,19 @@ begin
     else
       lvl := nd.FoldLvlStart;
 
-    if minlvl > lvl then begin
-      Result := HighLighter.FindNextLineWithMinFoldLevel(i, lvl, nd.FoldGroup, FoldFlags);
-      minlvl := HighLighter.FoldBlockMinLevel(Result, nd.FoldGroup, FoldFlags);
+    if NestedEndLineMinLvl > lvl then begin
+      NestedEndLineIdx := HighLighter.FindNextLineWithMinFoldLevel(NestedEndLineIdx + 1, lvl, nd.FoldGroup, FoldFlags);
+      NestedEndLineMinLvl := HighLighter.FoldBlockMinLevel(NestedEndLineIdx, nd.FoldGroup, FoldFlags);
+      Result := NestedEndLineIdx;
     end;
 
-    if CurIdx >= FCount then
-      FOnLineNestInfo[CurIdx - FCount].EndLineIdx := Result
+    if NestedIdx >= FCount then
+      FOnLineNestInfo[NestedIdx - FCount].EndLineIdx := NestedEndLineIdx
     else
-      FNestInfo[CurIdx].EndLineIdx := Result;
+      FNestInfo[NestedIdx].EndLineIdx := NestedEndLineIdx;
 
-    if minlvl >= lvl then begin
-      i := Result + 1;
-      minlvl:= MaxInt;
-    end
-    else if CurIdx = FCount then
-      minlvl:= MaxInt;
+    if NestedIdx = FCount then
+      NestedEndLineMinLvl:= MaxInt; // TODO: may not be needed
   end;
 end;
 
@@ -980,7 +1021,7 @@ var
       while c > 0 do begin
         dec(FEvaluationIndex);
         FNestInfo[FEvaluationIndex].LineIdx := FPreviousNestInfo[pcnt].LineIdx;
-        FNestInfo[FEvaluationIndex].EndLineIdx := FPreviousNestInfo[pcnt].EndLineIdx;
+        FNestInfo[FEvaluationIndex].EndLineIdx := 0; //FPreviousNestInfo[pcnt].EndLineIdx;
         FNestInfo[FEvaluationIndex].FFLags:= [];
         FNestInfo[FEvaluationIndex].FGroupMinLevels := FPreviousNestInfo[pcnt].FGroupMinLevels;
         dec(c);
@@ -1003,12 +1044,10 @@ begin
   if (FEvaluationIndex = FCount) then begin
     FPreviousMergeLine := -1;
     i := FPreviousCount; // + 1 - 1
-    if (i > 0) and (FPreviousEvaluationIndex < i) then begin
-      if i >= Length(FPreviousNestInfo) then
-        exit;
-      if (i > FPreviousEvaluationIndex) and
-         (FPreviousNestInfo[i].LineIdx = FPreviousNestInfo[i-1].LineIdx)
-      then
+    if (i > 0) and (i < Length(FPreviousNestInfo)) and
+       (FPreviousEvaluationIndex < i)
+    then begin
+      if (FPreviousNestInfo[i].LineIdx = FPreviousNestInfo[i-1].LineIdx) then
         dec(i);
       while (i >= 0) and (i >= FPreviousEvaluationIndex) do
         if FPreviousNestInfo[i].LineIdx >= Line then

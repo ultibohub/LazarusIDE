@@ -324,7 +324,6 @@ type
     function GetDesktopWidget: PGtkWidget;
     //function X11Raise(AHandle: HWND): boolean; currently not used
     function GetWindowManager: String;
-    function IsWayland: boolean;
     function IsCurrentDesktop(AWindow: PGdkWindow): Boolean;
     function X11GetActiveWindow: HWND;
     function GetAlwaysOnTopX11(AWindow: PGdkWindow): boolean;
@@ -335,7 +334,9 @@ type
     procedure StopAppFocusTimer;
     procedure StartPopupFocusTimer;
     procedure StopPopupFocusTimer;
+    procedure ClosePopups(AForm: TCustomForm = nil);
     property AppActive: Boolean read GetAppActive write SetAppActive;
+    property IsWayland: Boolean read FIsWayland;
     property IsLibraryInstance: Boolean read FIsLibraryInstance;
     property GtkIsTerminated: Boolean read FGtkTerminated;
     property LastFocusIn: PGtkWidget read FLastFocusIn write FLastFocusIn;

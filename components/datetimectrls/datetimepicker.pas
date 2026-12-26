@@ -684,7 +684,8 @@ type
 
     procedure CalendarResize(Sender: TObject);
     procedure CalendarClick(Sender: TObject);
-    procedure VisibleOfParentChanged(Sender: TObject);
+    procedure VisibleOfParentChanging(Sender: TObject);
+    procedure ApplicationDeactivate(Sender: TObject);
 
   protected
     procedure Deactivate; override;
@@ -798,6 +799,8 @@ procedure TDTCalendarForm.CloseCalendarForm(const AndSetTheDate: Boolean);
 begin
   if not FClosing then
     try
+      // Set FClosing before hiding: hiding can synchronously deactivate
+      // the form and reenter CloseCalendarForm. (#38493)
       SetClosingCalendarForm;
       Visible := False;
 
@@ -877,10 +880,15 @@ end;
 { This procedure is added to list of "visible change handlers" of DTPicker's
   parent form, so that hiding of DTPicker's parent form does not leave the
   calendar form visible. }
-procedure TDTCalendarForm.VisibleOfParentChanged(Sender: TObject);
+procedure TDTCalendarForm.VisibleOfParentChanging(Sender: TObject);
 begin
-  SetClosingCalendarForm;
-  Release;
+  if Visible then
+    CloseCalendarForm;
+end;
+
+procedure TDTCalendarForm.ApplicationDeactivate(Sender: TObject);
+begin
+  CloseCalendarForm;
 end;
 
 procedure TDTCalendarForm.WMActivate(var Message: TLMActivate);
@@ -943,9 +951,10 @@ begin
 
   DTPicker := ADTPicker;
   BiDiMode := DTPicker.BiDiMode;
+  Application.AddOnDeactivateHandler(@ApplicationDeactivate);
   DTPickersParentForm := GetParentForm(DTPicker);
   if Assigned(DTPickersParentForm) then begin
-    DTPickersParentForm.AddHandlerOnVisibleChanged(@VisibleOfParentChanged);
+    DTPickersParentForm.AddHandlerOnVisibleChanging(@VisibleOfParentChanging);
     DTPickersParentForm.FreeNotification(Self);
     PopupParent := DTPickersParentForm;
     PopupMode := pmExplicit;
@@ -1007,6 +1016,9 @@ end;
 destructor TDTCalendarForm.Destroy;
 begin
   SetClosingCalendarForm;
+
+  if Assigned(Application) then
+    Application.RemoveOnDeactivateHandler(@ApplicationDeactivate);
 
   if Assigned(DTPickersParentForm) then
     DTPickersParentForm.RemoveAllHandlersOfObject(Self);

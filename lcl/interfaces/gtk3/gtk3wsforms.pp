@@ -520,9 +520,8 @@ var
       AWindow^.show_all;
       x := 0;
       y := 0;
-      if (AWindow^.transient_for <> nil) and not AWindow^.get_decorated then
-        if Assigned(AForm.PopupParent) or (AForm.PopupMode = pmAuto) then
-          AWindow^.transient_for^.window^.get_origin(@x, @y);
+      if (AWindow^.transient_for <> nil) and not AWindow^.get_decorated and IsPopupForm(AForm) then
+        AWindow^.transient_for^.window^.get_origin(@x, @y);
       with AWinControl do
         AWindow^.window^.move_resize(Left + x, Top + y, Width, Height);
       if AForm.AlphaBlend then
@@ -690,7 +689,7 @@ begin
         if Assigned(AForm.PopupParent) then
           ATransient := Gtk3GetPopupRoot(PGtkWindow(TGtk3Window(AForm.PopupParent.Handle).Widget))
         else
-        if AForm.PopupMode = pmAuto then
+        if IsPopupForm(AForm) then
           ATransient := Gtk3GetPopupRoot(GetActiveGtkWindow)
         else
           ATransient := nil;
@@ -740,7 +739,7 @@ begin
   // Release the pointer grab taken when the popup was shown
   // (Gtk3WaylandShowPopupForm): otherwise GDK keeps sending pointer events to
   // the already hidden window. (#42799)
-  if Gtk3WidgetSet.IsWayland and not ShouldBeVisible and
+  if Gtk3WidgetSet.IsWayland and not ShouldBeVisible and (AWindow <> nil) and
      (AWindow^.get_window_type = GTK_WINDOW_POPUP) and
      Gtk3IsGdkWindow(AWindow^.window) then
     Gtk3WaylandReleasePopupGrab(AWindow);
@@ -792,8 +791,7 @@ begin
         if Gtk3WidgetSet.IsWayland and (AWindow^.get_window_type = GTK_WINDOW_POPUP) and
            AWindow^.get_accept_focus and Gtk3IsGdkWindow(AWindow^.window) and
            ((Application.ModalLevel > 0) or
-            ((AForm.PopupMode in [pmAuto, pmExplicit]) and
-             (AWindow^.transient_for <> nil))) then
+            (IsPopupForm(AForm) and (AWindow^.transient_for <> nil))) then
         begin
           // show later: LCL may set the form position after Show
           gtk_widget_hide(PGtkWidget(AWindow));

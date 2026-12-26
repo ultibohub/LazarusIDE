@@ -70,6 +70,11 @@ type
     FHandle: PPangoFontDescription;
     FInternalLeading: Integer; //pango logical top to ink top offset
     FMetricsHeight: Integer; //tmAscent+tmDescent from pango_context_get_metrics, no line spacing
+    FAppliedQuality: Integer;
+    FAppliedSerial: guint;
+    FTextMetric: TTextMetric;
+    FTextMetricSerial: guint;
+    FHasTextMetric: Boolean;
   public
     constructor Create(ACairo: Pcairo_t; AWidget: PGtkWidget = nil);
     constructor Create(ALogFont: TLogFont; const ALongFontName: String);
@@ -78,6 +83,8 @@ type
     destructor Destroy; override;
     procedure UpdateLogFont;
     function IsMonospace: boolean;
+    function GetCachedTextMetric(out ATM: TTextMetric): Boolean;
+    procedure SetCachedTextMetric(const ATM: TTextMetric);
     property FontName: String read FFontName write FFontName;
     property Handle: PPangoFontDescription read FHandle;
     property Layout: PPangoLayout read FLayout;
@@ -295,6 +302,7 @@ type
     FHasTransf: Boolean;
     FOpacity: Byte;
     function GetBkColor:TColorRef;
+    function GetCurrentFont: TGtk3Font;
     function GetOffset: TPoint;
     function GetRasterOp: integer;
     procedure setBrush(AValue: TGtk3Brush);
@@ -390,7 +398,7 @@ type
     property BgBrush: TGtk3Brush read FBgBrush; {bgBrush is created when SetBk is called, otherwise is nil}
     property CanRelease: Boolean read FCanRelease write FCanRelease;
     property CurrentBrush: TGtk3Brush read FCurrentBrush write FCurrentBrush;
-    property CurrentFont: TGtk3Font read FCurrentFont write FCurrentFont;
+    property CurrentFont: TGtk3Font read GetCurrentFont write FCurrentFont;
     property CurrentImage: TGtk3Image read FCurrentImage write FCurrentImage;
     property CurrentPen: TGtk3Pen read FCurrentPen write FCurrentPen;
     property CurrentRegion: TGtk3Region read FCurrentRegion;
@@ -645,7 +653,7 @@ begin
 
     SRCCOPY,
     R2_COPYPEN:
-      Result := CAIRO_OPERATOR_SOURCE;
+      Result := CAIRO_OPERATOR_OVER;
 
     MERGEPAINT,
     R2_MASKNOTPEN:
@@ -677,7 +685,7 @@ begin
 
     NOTSRCCOPY,
     R2_NOTCOPYPEN:
-      Result := CAIRO_OPERATOR_SOURCE;
+      Result := CAIRO_OPERATOR_OVER;
 
     PATPAINT,
     R2_NOTMASKPEN:
@@ -1209,6 +1217,25 @@ begin
   end;
 end;
 
+function TGtk3Font.GetCachedTextMetric(out ATM: TTextMetric): Boolean;
+begin
+  Result := FHasTextMetric and Assigned(FLayout) and
+    (FTextMetricSerial = pango_context_get_serial(FLayout^.get_context));
+  if Result then
+    ATM := FTextMetric
+  else
+    FillChar(ATM, SizeOf(ATM), 0);
+end;
+
+procedure TGtk3Font.SetCachedTextMetric(const ATM: TTextMetric);
+begin
+  if not Assigned(FLayout) then
+    exit;
+  FTextMetric := ATM;
+  FTextMetricSerial := pango_context_get_serial(FLayout^.get_context);
+  FHasTextMetric := True;
+end;
+
 constructor TGtk3Font.Create(ACairo: Pcairo_t; AWidget: PGtkWidget);
 var
   AContext: PPangoContext;
@@ -1218,6 +1245,7 @@ var
   APangoMetrics: PPangoFontMetrics;
 begin
   inherited Create;
+  FAppliedQuality := -1;
   AOwnsContext := not Gtk3IsWidget(AWidget);
   if not AOwnsContext then
   begin
@@ -1285,6 +1313,7 @@ var
   APx: Integer;
 begin
   inherited Create;
+  FAppliedQuality := -1;
   FLogFont := ALogFont;
   FFontName := ALogFont.lfFaceName;
 
@@ -1422,7 +1451,7 @@ begin
       AIter.Free;
     end;
   end;
-  if Assigned(fContext) and (fContext.CurrentFont = Self) then
+  if Assigned(fContext) and (fContext.FCurrentFont = Self) then
     fContext.CurrentFont := nil;
   if Assigned(FLayout) then
   begin
@@ -1962,8 +1991,15 @@ end;
 function TGtk3DeviceContext.GetOffset: TPoint;
 var
   dx,dy: Double;
+  ScaleX, ScaleY: Double;
 begin
   cairo_surface_get_device_offset(cairo_get_target(pcr), @dx, @dy);
+  if (FBackTarget <> nil) and (cairo_get_target(pcr) = CairoSurface) then
+  begin
+    cairo_surface_get_device_scale(cairo_get_target(pcr), @ScaleX, @ScaleY);
+    dx := dx + FBackOriginX * ScaleX;
+    dy := dy + FBackOriginY * ScaleY;
+  end;
   Result := Point(Round(dx), Round(dy));
 end;
 
@@ -1985,17 +2021,30 @@ end;
 procedure TGtk3DeviceContext.setBkColor(AValue:TColorRef);
 begin
   FBkColor := AValue;
-  if Assigned(FBgBrush) then
-  begin
-    FBgBrush.Free;
-    FBgBrush := nil;
-  end;
   if FBkColor = clNone then
+  begin
+    if Assigned(FBgBrush) then
+      FreeAndNil(FBgBrush);
     exit;
-  FBgBrush := TGtk3Brush.Create;
+  end;
+  if not Assigned(FBgBrush) then
+  begin
+    FBgBrush := TGtk3Brush.Create;
+    FBgBrush.Style := BS_SOLID;
+  end;
   FBgBrush.Context := Self;
-  FBgBrush.Style := BS_SOLID;
   FBgBrush.Color := ColorToRGB(LongInt(FBkColor));
+end;
+
+function TGtk3DeviceContext.GetCurrentFont: TGtk3Font;
+begin
+  if FCurrentFont = nil then
+  begin
+    if FFont = nil then
+      FFont := TGtk3Font.Create(FCairo, Parent);
+    FCurrentFont := FFont;
+  end;
+  Result := FCurrentFont;
 end;
 
 procedure TGtk3DeviceContext.SetFont(AValue: TGtk3Font);
@@ -2008,9 +2057,16 @@ end;
 procedure TGtk3DeviceContext.SetOffset(AValue: TPoint);
 var
   dx, dy: Double;
+  ScaleX, ScaleY: Double;
 begin
   dx := AValue.X;
   dy := AValue.Y;
+  if (FBackTarget <> nil) and (cairo_get_target(pcr) = CairoSurface) then
+  begin
+    cairo_surface_get_device_scale(cairo_get_target(pcr), @ScaleX, @ScaleY);
+    dx := dx - FBackOriginX * ScaleX;
+    dy := dy - FBackOriginY * ScaleY;
+  end;
   cairo_surface_set_device_offset(cairo_get_target(pcr), dx, dy);
 end;
 
@@ -2090,8 +2146,7 @@ begin
     cairo_get_matrix(FBackTarget, @BackMatrix);
     cairo_save(FCairo);
     cairo_set_source_surface(FCairo, cairo_get_target(FBackTarget),
-      FBackOriginX - Round(BackMatrix.x0),
-      FBackOriginY - Round(BackMatrix.y0));
+      -Round(BackMatrix.x0), -Round(BackMatrix.y0));
     cairo_set_operator(FCairo, CAIRO_OPERATOR_DEST_OVER);
     cairo_paint(FCairo);
     cairo_restore(FCairo);
@@ -2261,6 +2316,8 @@ var
   AMatrix: Tcairo_matrix_t;
   ReadOffsetX, ReadOffsetY: Double;
   DRect: TRect;
+  SrcDevOffX, SrcDevOffY: Double;
+  DstDevOffX, DstDevOffY: Double;
 begin
   DestSurface := cairo_get_target(FCairo);
   if DestSurface = nil then
@@ -2333,7 +2390,9 @@ begin
 
     cairo_surface_flush(SrcSurface);
 
-    if cairo_surface_get_type(SrcSurface) <> CAIRO_SURFACE_TYPE_IMAGE then
+    cairo_surface_get_device_offset(SrcSurface, @SrcDevOffX, @SrcDevOffY);
+    if (cairo_surface_get_type(SrcSurface) <> CAIRO_SURFACE_TYPE_IMAGE) or
+      (SrcDevOffX <> 0) or (SrcDevOffY <> 0) then
     begin
       SrcW := ASrcRect.Right - ASrcRect.Left;
       SrcH := ASrcRect.Bottom - ASrcRect.Top;
@@ -2390,7 +2449,9 @@ begin
   begin
     //wayland
     cairo_get_matrix(FCairo, @AMatrix);
+    cairo_surface_get_device_offset(DestSurface, @DstDevOffX, @DstDevOffY);
     if (AMatrix.x0 <> 0) or (AMatrix.y0 <> 0) or
+       (DstDevOffX <> 0) or (DstDevOffY <> 0) or
        (cairo_surface_get_type(DestSurface) <> CAIRO_SURFACE_TYPE_IMAGE) then
     begin
       ReadOffsetX := -(AMatrix.x0 + DRect.Left);
@@ -2887,6 +2948,7 @@ var
   W, H: Integer;
   ACanvasScale: gint;
   AMatrix: Tcairo_matrix_t;
+  ABackRect: TRect;
 begin
   {$ifdef VerboseGtk3DeviceContext}
     DebugLn('TGtk3DeviceContext.CreateFromCairo (',
@@ -2927,10 +2989,17 @@ begin
     FBackTarget  := ACairo;
     FBackOriginX := 0;
     FBackOriginY := 0;
+    if IntersectRect(ABackRect, FvClipRect, Rect(0, 0, W, H)) then
+    begin
+      FBackOriginX := ABackRect.Left;
+      FBackOriginY := ABackRect.Top;
+      W := ABackRect.Right - ABackRect.Left;
+      H := ABackRect.Bottom - ABackRect.Top;
+    end;
     CairoSurface := cairo_image_surface_create(CAIRO_FORMAT_ARGB32, W * ACanvasScale, H * ACanvasScale);
     cairo_surface_set_device_scale(CairoSurface, ACanvasScale, ACanvasScale);
+    cairo_surface_set_device_offset(CairoSurface, -FBackOriginX * ACanvasScale, -FBackOriginY * ACanvasScale);
     FCairo       := cairo_create(CairoSurface);
-    cairo_translate(FCairo, -FBackOriginX, -FBackOriginY);
     FOwnsCairo   := True;
     FOwnsSurface := True;
   end;
@@ -2956,7 +3025,7 @@ begin
   begin
     cairo_surface_flush(CairoSurface);
     cairo_save(FBackTarget);
-    cairo_set_source_surface(FBackTarget, CairoSurface, FBackOriginX, FBackOriginY);
+    cairo_set_source_surface(FBackTarget, CairoSurface, 0, 0);
     cairo_set_operator(FBackTarget, CAIRO_OPERATOR_OVER);
     cairo_paint(FBackTarget);
     cairo_restore(FBackTarget);
@@ -3027,8 +3096,8 @@ begin
   FPen.Color := clBlack;
   FCurrentPen := FPen;
   FCurrentBrush := FBrush;
-  FFont := TGtk3Font.Create(FCairo, Parent);
-  FCurrentFont := FFont;
+  FFont := nil;
+  FCurrentFont := nil;
   FvImage := TGtk3Image.Create(nil, 1, 1, 8, CAIRO_FORMAT_ARGB32);
   FCurrentImage := FvImage;
 
@@ -3045,7 +3114,10 @@ begin
   if FFont <> AFont then
     AReplacement := FFont
   else
+  begin
     AReplacement := nil;
+    FFont := nil;
+  end;
   if FCurrentFont = AFont then
     FCurrentFont := AReplacement;
   if Assigned(FSavedStateStack) then
@@ -3168,11 +3240,15 @@ begin
   if st=CAIRO_SURFACE_TYPE_IMAGE then
   begin
     pixels := cairo_image_surface_get_data(CairoSurface);
-    if Assigned(pixels) then
+    r := fncOrigin.Y + LToDY(Y) - FBackOriginY;
+    c := fncOrigin.X + LToDX(X) - FBackOriginX;
+    if Assigned(pixels) and ((FBackTarget = nil) or
+      ((r >= 0) and (r < cairo_image_surface_get_height(CairoSurface)) and
+       (c >= 0) and (c < cairo_image_surface_get_width(CairoSurface)))) then
     begin
      stride := cairo_image_surface_get_stride(CairoSurface);
-     row:=pixels+(fncOrigin.Y+LToDY(Y))*stride;
-     inc(row,(fncOrigin.X+LToDX(X))*sizeof(longint));
+     row:=pixels+r*stride;
+     inc(row,c*sizeof(longint));
      APixelValue:=PLongInt(row)^;
     end;
   end;
@@ -3218,10 +3294,15 @@ procedure TGtk3DeviceContext.ApplyFontQualityToLayout(ALayout: PPangoLayout);
 var
   AFontOpts: Pcairo_font_options_t;
   APangoContext: PPangoContext;
+  IsFontLayout: Boolean;
 begin
   if not Assigned(ALayout) or not Assigned(FCurrentFont) then
     Exit;
   APangoContext := ALayout^.get_context;
+  IsFontLayout := ALayout = FCurrentFont.Layout;
+  if IsFontLayout and (FCurrentFont.FAppliedQuality = FCurrentFont.FLogFont.lfQuality) and
+    (FCurrentFont.FAppliedSerial = pango_context_get_serial(APangoContext)) then
+    Exit;
   AFontOpts := cairo_font_options_create;
   case FCurrentFont.FLogFont.lfQuality of
     DRAFT_QUALITY:
@@ -3256,6 +3337,11 @@ begin
   pango_cairo_context_set_font_options(APangoContext, AFontOpts);
   cairo_font_options_destroy(AFontOpts);
   ALayout^.context_changed;
+  if IsFontLayout then
+  begin
+    FCurrentFont.FAppliedQuality := FCurrentFont.FLogFont.lfQuality;
+    FCurrentFont.FAppliedSerial := pango_context_get_serial(APangoContext);
+  end;
 end;
 
 procedure TGtk3DeviceContext.drawText(x, y: Integer; AText: PChar; ALen: Integer;
@@ -3276,6 +3362,8 @@ var
   ScaledH: Integer;
   NeedFontScale: Boolean;
 begin
+  if GetCurrentFont = nil then
+    exit;
   SavedXorMode := FXorMode;
   SavedXorROP := FXorROP;
   FlushPendingXor;

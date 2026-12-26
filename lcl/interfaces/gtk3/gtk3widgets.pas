@@ -98,6 +98,9 @@ type
     FPaintData: TPaintData;
     FDrawSignal: GULong; // needed by designer
     FFont: PPangoFontDescription;
+    FHasLastMove: Boolean;
+    FLastMoveKeys: PtrInt;
+    FLastMovePos: TPoint;
     class function MoveTabFocus(aWidget: PGtkWidget;
       aDirection: TGtkDirectionType; aData: gPointer): gBoolean; cdecl; static;
     class function WidgetEvent(widget: PGtkWidget; event: PGdkEvent; data: GPointer): gboolean; cdecl; static; {main event filter of widget}
@@ -114,9 +117,12 @@ type
     FSmoothScrollNative: Boolean; {last smooth scroll was not handled by LCL, let gtk scroll}
     FSmoothScrollX: Double;
     FSmoothScrollY: Double;
+    FSzAllocPrevH: Integer;
+    FSzAllocPrevW: Integer;
     FWidgetMapped: boolean;
     FWidgetRGBA: array [0{GTK_STATE_NORMAL}..4{GTK_STATE_INSENSITIVE}] of TDefaultRGBA;
     function CanSendLCLMessage: Boolean;
+    function ClipCoveredByOpaqueChild(ASender: PGtkWidget; const AClip: TRect): Boolean;
     function GetCairoContext: Pcairo_t;
     function GetEnabled: Boolean;
     function GetFont: PPangoFontDescription;
@@ -1392,6 +1398,9 @@ procedure Gtk3WaylandReleasePopupGrab(AWindow: PGtkWindow);
 // Show the popup later, when LCL has set the final position of the form. (#42799)
 procedure Gtk3WaylandScheduleShowPopupForm(AWindow: PGtkWindow);
 
+// Helper `(F.PopupMode <> pmNone) or (F.FormStyle in fsAllStayOnTop)`
+function IsPopupForm(F: TCustomForm): Boolean;
+
 implementation
 
 uses {$IFDEF GTK3DEBUGKEYPRESS}TypInfo,{$ENDIF}gtk3int, gtk3caret, imglist,
@@ -1506,6 +1515,13 @@ var
   Gtk3LastPressForm: TCustomForm = nil;
   Gtk3LastPressTick: QWord = 0;
 
+function IsPopupForm(F: TCustomForm): Boolean;
+begin
+  Result:=
+    (F.PopupMode <> pmNone) or
+    (F.FormStyle in fsAllStayOnTop);
+end;
+
 // A borderless popup form (calendar of TDateEdit/TTimeEdit/TDateTimePicker) is
 // visible. It is shown without activation on Wayland: the activation goes to
 // the active window, so presenting the form under the popup would close it.
@@ -1525,8 +1541,7 @@ begin
       Continue;
     W := PGtkWindow(TGtk3Widget(F.Handle).Widget);
     if Gtk3IsGtkWindow(W) and PGtkWidget(W)^.get_visible and
-       (F.BorderStyle = bsNone) and
-       (F.PopupMode in [pmAuto, pmExplicit]) and
+       (F.BorderStyle = bsNone) and IsPopupForm(F) and
        not (fsModal in F.FormState) then
       Exit(True);
   end;
@@ -1549,8 +1564,7 @@ begin
   begin
     F := Screen.CustomForms[i];
     if not F.HandleAllocated or not F.Visible or
-       not (F.BorderStyle = bsNone) or
-       not (F.PopupMode in [pmAuto, pmExplicit]) or
+      (F.BorderStyle <> bsNone) or not IsPopupForm(F) or
       (fsModal in F.FormState) then
         Continue;
     W := PGtkWindow(TGtk3Widget(F.Handle).Widget);
@@ -1565,8 +1579,7 @@ end;
 function Gtk3IsVisiblePopupForm(AForm: TCustomForm): Boolean;
 begin
   Result := Assigned(AForm) and
-    (AForm.BorderStyle = bsNone) and
-    (AForm.PopupMode in [pmAuto, pmExplicit]) and
+    (AForm.BorderStyle = bsNone) and IsPopupForm(AForm) and
     not (fsModal in AForm.FormState) and AForm.Visible and
     AForm.HandleAllocated and (TGtk3Widget(AForm.Handle) is TGtk3Window) and
     Gtk3IsGtkWindow(TGtk3Widget(AForm.Handle).Widget) and
@@ -1606,8 +1619,7 @@ begin
   // LCL picker popups are closed by the application deactivate handler, which
   // does not fire while another window of the app is active. Hide first: the
   // owner tracks Visible state (TTimeEdit.FDroppedDown); Close only releases.
-  if AForm.Visible and (AForm.PopupMode in [pmAuto, pmExplicit]) and
-    not (fsModal in AForm.FormState) then
+  if AForm.Visible and IsPopupForm(AForm) and not (fsModal in AForm.FormState) then
   begin
     AForm.Hide;
     AForm.Close;
@@ -2482,14 +2494,14 @@ begin
   // (the default size-allocate handler runs before this one). Only widgets with
   // their own window can be shaped.
   if Assigned(ACtl.FShape) and AWidget^.get_has_window and
-     ((AGdkRect^.width <> PtrInt(g_object_get_data(PGObject(AWidget), 'lcl-szalloc-prev-w'))) or
-      (AGdkRect^.height <> PtrInt(g_object_get_data(PGObject(AWidget), 'lcl-szalloc-prev-h')))) then
+     ((AGdkRect^.width <> ACtl.FSzAllocPrevW) or
+      (AGdkRect^.height <> ACtl.FSzAllocPrevH)) then
     ACtl.UpdateShape;
 
   if Assigned(ACtl.LCLObject) then
   begin
-    LastW := PtrInt(g_object_get_data(PGObject(AWidget), 'lcl-szalloc-prev-w'));
-    LastH := PtrInt(g_object_get_data(PGObject(AWidget), 'lcl-szalloc-prev-h'));
+    LastW := ACtl.FSzAllocPrevW;
+    LastH := ACtl.FSzAllocPrevH;
 
     if (AGdkRect^.width = LastW) and (AGdkRect^.height = LastH) and (LastW <> 0) and
        ((Word(AGdkRect^.width) <> Word(ACtl.LCLObject.Width)) or
@@ -2592,8 +2604,8 @@ begin
     end;
   end;
 
-  g_object_set_data(PGObject(AWidget), 'lcl-szalloc-prev-w', Pointer(PtrInt(AGdkRect^.width)));
-  g_object_set_data(PGObject(AWidget), 'lcl-szalloc-prev-h', Pointer(PtrInt(AGdkRect^.height)));
+  ACtl.FSzAllocPrevW := AGdkRect^.width;
+  ACtl.FSzAllocPrevH := AGdkRect^.height;
 
   {$IFDEF GTK3USEDEFERREDRESIZING}
   if Assigned(ACtl.LCLObject) then
@@ -2784,9 +2796,17 @@ begin
   Msg.XPos := SmallInt(MousePos.X);
   Msg.YPos := SmallInt(MousePos.Y);
 
-  if Mouse.CursorPos=MousePos then exit;
-
   Msg.Keys := GdkModifierStateToLCL(aMask, False);
+
+  if FHasLastMove and (FLastMovePos = MousePos) and (FLastMoveKeys = Msg.Keys) then
+  begin
+    if Widget^.get_parent <> nil then
+      Event^.motion.send_event := NO_PROPAGATION_TO_PARENT;
+    exit;
+  end;
+  FHasLastMove := True;
+  FLastMovePos := MousePos;
+  FLastMoveKeys := Msg.Keys;
 
   Msg.Msg := LM_MOUSEMOVE;
 
@@ -2847,6 +2867,12 @@ begin
 
     localClip:=RectFromGdkRect(AClipRect);
     ClipRect := @localClip;
+  end;
+
+  if ClipCoveredByOpaqueChild(Sender, localClip) then
+  begin
+    Fillchar(FPaintData, SizeOf(FPaintData), 0);
+    exit;
   end;
 
   FCairoContext := AContext;
@@ -4306,6 +4332,54 @@ begin
   Result := IsWidgetOk and (LCLObject <> nil);
 end;
 
+function TGtk3Widget.ClipCoveredByOpaqueChild(ASender: PGtkWidget;
+  const AClip: TRect): Boolean;
+
+  function CoveredByChildOf(AParent: TWinControl; const ABounds: TRect): Boolean;
+  var
+    i: Integer;
+    AChild: TWinControl;
+    AChildWidget: PGtkWidget;
+    X, Y: gint;
+    AChildRect, AVisibleRect: TRect;
+  begin
+    Result := False;
+    for i := 0 to AParent.ControlCount - 1 do
+    begin
+      if not (AParent.Controls[i] is TWinControl) then
+        continue;
+      AChild := TWinControl(AParent.Controls[i]);
+      if not AChild.HandleAllocated then
+        continue;
+      AChildWidget := TGtk3Widget(AChild.Handle).GetContainerWidget;
+      if (AChildWidget = nil) or not gtk_widget_is_drawable(AChildWidget) then
+        continue;
+      if not gtk_widget_translate_coordinates(AChildWidget, ASender, 0, 0, @X, @Y) then
+        continue;
+      AChildRect := Bounds(X, Y, AChildWidget^.get_allocated_width,
+        AChildWidget^.get_allocated_height);
+      if not IntersectRect(AVisibleRect, AChildRect, ABounds) then
+        continue;
+      if (AClip.Left < AVisibleRect.Left) or (AClip.Top < AVisibleRect.Top) or
+        (AClip.Right > AVisibleRect.Right) or (AClip.Bottom > AVisibleRect.Bottom) then
+        continue;
+      if csOpaque in AChild.ControlStyle then
+        exit(True);
+      if CoveredByChildOf(AChild, AVisibleRect) then
+        exit(True);
+    end;
+  end;
+
+begin
+  Result := False;
+  if (LCLObject = nil) or (csDesigning in LCLObject.ComponentState) then
+    exit;
+  if (AClip.Right <= AClip.Left) or (AClip.Bottom <= AClip.Top) then
+    exit;
+  Result := CoveredByChildOf(LCLObject, Rect(0, 0, ASender^.get_allocated_width,
+    ASender^.get_allocated_height));
+end;
+
 function TGtk3Widget.GetCairoContext: Pcairo_t;
 begin
   Result := FCairoContext;
@@ -4589,6 +4663,7 @@ var
   Msg: TLMessage;
 begin
   Result := gtk_false;
+  TGtk3Widget(aData).FHasLastMove := False;
   //Skip synthetic crossing events generated by GDK/GTK grab setup and teardown.
   if aEvent^.mode <> GDK_CROSSING_NORMAL then
     Exit;
@@ -4608,6 +4683,7 @@ var
 begin
   Result := gtk_false;
   Msg.Msg := LM_MOUSELEAVE;
+  TGtk3Widget(aData).FHasLastMove := False;
 
   //Skip synthetic crossing events from GDK/GTK grab setup and teardown.
   if aEvent^.mode <> GDK_CROSSING_NORMAL then
@@ -10214,9 +10290,17 @@ begin
   Msg.XPos := SmallInt(MousePos.X);
   Msg.YPos := SmallInt(MousePos.Y);
 
-  if Mouse.CursorPos=MousePos then exit;
-
   Msg.Keys := GdkModifierStateToLCL(aMask, False);
+
+  if FHasLastMove and (FLastMovePos = MousePos) and (FLastMoveKeys = Msg.Keys) then
+  begin
+    if Widget^.get_parent <> nil then
+      Event^.motion.send_event := NO_PROPAGATION_TO_PARENT;
+    exit;
+  end;
+  FHasLastMove := True;
+  FLastMovePos := MousePos;
+  FLastMoveKeys := Msg.Keys;
 
   Msg.Msg := LM_MOUSEMOVE;
 
@@ -16972,7 +17056,7 @@ begin
     // are ordinary undecorated toplevels. (#42799)
     if (ABorderStyle = bsNone) and
        ((not Gtk3WidgetSet.IsWayland and (csNoFocus in AForm.ControlStyle)) or
-        (Gtk3WidgetSet.IsWayland and (AForm.PopupMode in [pmAuto, pmExplicit]))) then
+        (Gtk3WidgetSet.IsWayland and IsPopupForm(AForm))) then
     begin
       // Wayland allows only one xdg_popup at a time, parented to the topmost popup;
       // a second calendar/time popup is refused by GDK. Use an ordinary undecorated
@@ -16988,7 +17072,7 @@ begin
              (TCustomForm(ActiveW.LCLObject) <> AForm) and
              (TCustomForm(ActiveW.LCLObject).BorderStyle = bsNone) and
              TCustomForm(ActiveW.LCLObject).Visible and
-             (TCustomForm(ActiveW.LCLObject).PopupMode <> pmNone);
+             IsPopupForm(TCustomForm(ActiveW.LCLObject));
         end;
       end;
       if OtherPopup then
